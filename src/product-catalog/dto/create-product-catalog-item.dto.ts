@@ -72,11 +72,17 @@ export class CreateProductCatalogItemDto {
   @IsOptional() @Transform(decimalString) @IsDecimal({ decimal_digits: '0,6', force_decimal: false })
   digikalaInputPrice?: string;
 
+  @IsOptional() @Transform(decimalString) @IsDecimal({ decimal_digits: '0,6', force_decimal: false })
+  websiteInputPrice?: string;
+
   @IsOptional() @Transform(decimalString) @IsDecimal({ decimal_digits: '0,3', force_decimal: false })
   inPersonProfitPercent?: string;
 
   @IsOptional() @Transform(decimalString) @IsDecimal({ decimal_digits: '0,3', force_decimal: false })
   digikalaProfitPercent?: string;
+
+  @IsOptional() @Transform(decimalString) @IsDecimal({ decimal_digits: '0,3', force_decimal: false })
+  websiteProfitPercent?: string;
 
   @IsOptional()
   @IsBoolean()

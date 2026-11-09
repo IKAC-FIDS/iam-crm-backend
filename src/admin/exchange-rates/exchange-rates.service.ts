@@ -122,8 +122,10 @@ export class ExchangeRatesService {
             pricingCurrency: true,
             inPersonInputPrice: true,
             digikalaInputPrice: true,
+            websiteInputPrice: true,
             inPersonProfitPercent: true,
             digikalaProfitPercent: true,
+            websiteProfitPercent: true,
           },
         });
         const historyAt = new Date();

@@ -8,10 +8,13 @@ type PricingSnapshot = {
   pricingCurrency: PricingCurrency;
   inPersonInputPrice: Prisma.Decimal | string;
   digikalaInputPrice: Prisma.Decimal | string;
+  websiteInputPrice: Prisma.Decimal | string;
   inPersonProfitPercent: Prisma.Decimal | string | null;
   digikalaProfitPercent: Prisma.Decimal | string | null;
+  websiteProfitPercent: Prisma.Decimal | string | null;
   inPersonPriceIrr: Prisma.Decimal | string;
   digikalaPriceIrr: Prisma.Decimal | string;
+  websitePriceIrr: Prisma.Decimal | string;
   calculatedExchangeRateId: string | null;
 };
 
@@ -47,10 +50,13 @@ export class ProductPriceHistoryService {
           pricingCurrency: true,
           inPersonInputPrice: true,
           digikalaInputPrice: true,
+          websiteInputPrice: true,
           inPersonProfitPercent: true,
           digikalaProfitPercent: true,
+          websiteProfitPercent: true,
           inPersonPriceIrr: true,
           digikalaPriceIrr: true,
+          websitePriceIrr: true,
           calculatedExchangeRateId: true,
           exchangeRateValueSnapshot: true,
           reason: true,
@@ -105,10 +111,13 @@ export class ProductPriceHistoryService {
         pricingCurrency: snapshot.pricingCurrency,
         inPersonInputPrice: snapshot.inPersonInputPrice,
         digikalaInputPrice: snapshot.digikalaInputPrice,
+        websiteInputPrice: snapshot.websiteInputPrice,
         inPersonProfitPercent: snapshot.inPersonProfitPercent,
         digikalaProfitPercent: snapshot.digikalaProfitPercent,
+        websiteProfitPercent: snapshot.websiteProfitPercent,
         inPersonPriceIrr: snapshot.inPersonPriceIrr,
         digikalaPriceIrr: snapshot.digikalaPriceIrr,
+        websitePriceIrr: snapshot.websitePriceIrr,
         calculatedExchangeRateId: snapshot.calculatedExchangeRateId,
         exchangeRateValueSnapshot: rate?.rate ?? null,
         reason,

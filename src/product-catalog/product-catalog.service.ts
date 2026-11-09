@@ -126,8 +126,10 @@ export class ProductCatalogService {
       pricingCurrency: dto.pricingCurrency ?? PricingCurrency.IRR,
       inPersonInputPrice: compatibilityPrice,
       digikalaInputPrice: dto.digikalaInputPrice ?? compatibilityPrice,
+      websiteInputPrice: dto.websiteInputPrice ?? compatibilityPrice,
       inPersonProfitPercent: dto.inPersonProfitPercent,
       digikalaProfitPercent: dto.digikalaProfitPercent,
+      websiteProfitPercent: dto.websiteProfitPercent ?? dto.inPersonProfitPercent,
     });
     const item = await this.prisma.$transaction(async (tx) => {
       const createdAt = new Date();
@@ -237,8 +239,10 @@ export class ProductCatalogService {
       dto.pricingCurrency !== undefined ||
       dto.inPersonInputPrice !== undefined ||
       dto.digikalaInputPrice !== undefined ||
+      dto.websiteInputPrice !== undefined ||
       dto.inPersonProfitPercent !== undefined ||
       dto.digikalaProfitPercent !== undefined ||
+      dto.websiteProfitPercent !== undefined ||
       dto.defaultUnitPrice !== undefined;
     if (pricingChanged) {
       const nextCurrency = dto.pricingCurrency ?? current.pricingCurrency;
@@ -253,6 +257,10 @@ export class ProductCatalogService {
           dto.digikalaInputPrice ??
           compatibilityPrice ??
           current.digikalaInputPrice,
+        websiteInputPrice:
+          dto.websiteInputPrice ??
+          compatibilityPrice ??
+          current.websiteInputPrice,
         inPersonProfitPercent:
           dto.inPersonProfitPercent !== undefined
             ? dto.inPersonProfitPercent
@@ -265,6 +273,12 @@ export class ProductCatalogService {
             : nextCurrency === PricingCurrency.IRR
               ? null
               : current.digikalaProfitPercent,
+        websiteProfitPercent:
+          dto.websiteProfitPercent !== undefined
+            ? dto.websiteProfitPercent
+            : nextCurrency === PricingCurrency.IRR
+              ? null
+              : current.websiteProfitPercent,
       });
       Object.assign(data, prices, {
         defaultUnitPrice: prices.inPersonPriceIrr,
@@ -374,10 +388,13 @@ export class ProductCatalogService {
       "pricingCurrency",
       "inPersonInputPrice",
       "digikalaInputPrice",
+      "websiteInputPrice",
       "inPersonProfitPercent",
       "digikalaProfitPercent",
+      "websiteProfitPercent",
       "inPersonPriceIrr",
       "digikalaPriceIrr",
+      "websitePriceIrr",
       "calculatedExchangeRateId",
     ];
     return fields.some((field) => {

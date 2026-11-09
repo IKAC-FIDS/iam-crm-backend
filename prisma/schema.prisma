@@ -2131,10 +2131,13 @@ model ProductCatalogItem {
   pricingCurrency          PricingCurrency       @default(IRR)
   inPersonInputPrice       Decimal               @default(0) @db.Decimal(24, 6)
   digikalaInputPrice       Decimal               @default(0) @db.Decimal(24, 6)
+  websiteInputPrice        Decimal               @default(0) @db.Decimal(24, 6)
   inPersonProfitPercent    Decimal?              @db.Decimal(7, 3)
   digikalaProfitPercent    Decimal?              @db.Decimal(7, 3)
+  websiteProfitPercent     Decimal?              @db.Decimal(7, 3)
   inPersonPriceIrr         Decimal               @default(0) @db.Decimal(24, 0)
   digikalaPriceIrr         Decimal               @default(0) @db.Decimal(24, 0)
+  websitePriceIrr          Decimal               @default(0) @db.Decimal(24, 0)
   calculatedExchangeRateId String?
   calculatedExchangeRate   CurrencyExchangeRate? @relation(fields: [calculatedExchangeRateId], references: [id], onDelete: SetNull)
   priceCalculatedAt        DateTime?
@@ -2224,10 +2227,13 @@ model ProductPriceHistory {
   pricingCurrency           PricingCurrency
   inPersonInputPrice        Decimal                   @db.Decimal(24, 6)
   digikalaInputPrice        Decimal                   @db.Decimal(24, 6)
+  websiteInputPrice         Decimal                   @db.Decimal(24, 6)
   inPersonProfitPercent     Decimal?                  @db.Decimal(7, 3)
   digikalaProfitPercent     Decimal?                  @db.Decimal(7, 3)
+  websiteProfitPercent      Decimal?                  @db.Decimal(7, 3)
   inPersonPriceIrr          Decimal                   @db.Decimal(24, 0)
   digikalaPriceIrr          Decimal                   @db.Decimal(24, 0)
+  websitePriceIrr           Decimal                   @db.Decimal(24, 0)
   calculatedExchangeRateId  String?
   calculatedExchangeRate    CurrencyExchangeRate?     @relation(fields: [calculatedExchangeRateId], references: [id], onDelete: SetNull)
   exchangeRateValueSnapshot Decimal?                  @db.Decimal(24, 6)

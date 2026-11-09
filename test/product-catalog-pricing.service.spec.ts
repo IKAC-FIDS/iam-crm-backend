@@ -87,6 +87,7 @@ describe("ProductCatalogService pricing compatibility", () => {
         pricingCurrency: PricingCurrency.IRR,
         inPersonInputPrice: "100",
         digikalaInputPrice: "120",
+        websiteInputPrice: "110",
       },
       actor as any,
     );
@@ -94,6 +95,7 @@ describe("ProductCatalogService pricing compatibility", () => {
     expect(result.currency).toBe("IRR");
     expect(result.type).toBe(ProductType.HARDWARE);
     expect(result.digikalaPriceIrr.toString()).toBe("120");
+    expect(result.websitePriceIrr.toString()).toBe("110");
   });
   it("creates a USD product using the active rate", async () => {
     const { prisma, service } = setup({
@@ -111,13 +113,16 @@ describe("ProductCatalogService pricing compatibility", () => {
         pricingCurrency: PricingCurrency.USD,
         inPersonInputPrice: "100",
         digikalaInputPrice: "100",
+        websiteInputPrice: "100",
         inPersonProfitPercent: "5",
         digikalaProfitPercent: "30",
+        websiteProfitPercent: "10",
       },
       actor as any,
     );
     expect(result.defaultUnitPrice.toString()).toBe("199500000");
     expect(result.digikalaPriceIrr.toString()).toBe("247000000");
+    expect(result.websitePriceIrr.toString()).toBe("209000000");
     expect(result.currency).toBe("IRR");
   });
   it("updates USD channel inputs and keeps the compatibility snapshot synchronized", async () => {
@@ -132,8 +137,10 @@ describe("ProductCatalogService pricing compatibility", () => {
       pricingCurrency: PricingCurrency.USD,
       inPersonInputPrice: new Prisma.Decimal("100"),
       digikalaInputPrice: new Prisma.Decimal("100"),
+      websiteInputPrice: new Prisma.Decimal("100"),
       inPersonProfitPercent: new Prisma.Decimal("5"),
       digikalaProfitPercent: new Prisma.Decimal("30"),
+      websiteProfitPercent: new Prisma.Decimal("10"),
     };
     prisma.productCatalogItem.findUnique.mockResolvedValue(current);
     prisma.productCatalogItem.update.mockImplementation(({ data }: any) => ({
@@ -157,10 +164,13 @@ describe("ProductCatalogService pricing compatibility", () => {
       pricingCurrency: PricingCurrency.IRR,
       inPersonInputPrice: new Prisma.Decimal(100),
       digikalaInputPrice: new Prisma.Decimal(120),
+      websiteInputPrice: new Prisma.Decimal(110),
       inPersonProfitPercent: null,
       digikalaProfitPercent: null,
+      websiteProfitPercent: null,
       inPersonPriceIrr: new Prisma.Decimal(100),
       digikalaPriceIrr: new Prisma.Decimal(120),
+      websitePriceIrr: new Prisma.Decimal(110),
       calculatedExchangeRateId: null,
     };
     prisma.productCatalogItem.findUnique.mockResolvedValue(current);
