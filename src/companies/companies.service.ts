@@ -340,7 +340,7 @@ export class CompaniesService {
             take: 1,
           },
         },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: limit,
       }),

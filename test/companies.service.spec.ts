@@ -289,6 +289,10 @@ describe('CompaniesService company portfolio list', () => {
         },
       }),
     );
+    expect(prisma.company.findMany.mock.calls[0][0].orderBy).toEqual([
+      { createdAt: 'desc' },
+      { id: 'asc' },
+    ]);
   });
 });
 
