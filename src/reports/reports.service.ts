@@ -453,7 +453,17 @@ export class ReportsService {
 
     const actorFilter = userIds.length ? { in: userIds } : { in: ['__none__'] };
     const dated = range ? { createdAt: range } : {};
-    const [activityTypes, activityCounts, companyAudits, opportunityAudits, createdTasks, assignedTasks, meetings] =
+    const [
+      activityTypes,
+      activityCounts,
+      companyAudits,
+      opportunityAudits,
+      wonOpportunities,
+      lostOpportunities,
+      createdTasks,
+      assignedTasks,
+      meetings,
+    ] =
       await Promise.all([
         this.prisma.lookupOption.findMany({
           where: { group: 'activity-types', isActive: true },
@@ -487,6 +497,22 @@ export class ReportsService {
             ...dated,
           },
           select: { actorId: true, entityId: true },
+        }),
+        this.prisma.opportunity.findMany({
+          where: {
+            organizationId,
+            ...(range ? { wonAt: range } : {}),
+            stage: { terminalType: 'WON' },
+          },
+          select: { id: true, estimatedValue: true },
+        }),
+        this.prisma.opportunity.findMany({
+          where: {
+            organizationId,
+            ...(range ? { lostAt: range } : {}),
+            stage: { terminalType: 'LOST' },
+          },
+          select: { id: true, estimatedValue: true },
         }),
         this.prisma.task.groupBy({
           by: ['createdById'],
@@ -557,36 +583,73 @@ export class ReportsService {
       (sum, item) => sum + item._count.id,
       0,
     );
-    const classify = (opportunity: (typeof opportunities)[number]) =>
-      opportunity.stage.terminalType === 'WON'
-        ? 'won'
-        : opportunity.stage.terminalType === 'LOST'
-          ? 'lost'
-          : 'active';
+    const isActive = (opportunity: (typeof opportunities)[number]) =>
+      !opportunity.stage.isTerminal && opportunity.stage.terminalType === null;
+    const activeCreatedOpportunities = opportunities.filter(isActive);
+    const statusOpportunityIds = [
+      ...new Set([...wonOpportunities, ...lostOpportunities].map((item) => item.id)),
+    ];
+    const statusCreationAudits = statusOpportunityIds.length
+      ? await this.prisma.auditLog.findMany({
+          where: {
+            organizationId,
+            actorId: actorFilter,
+            action: 'opportunity.created',
+            entityId: { in: statusOpportunityIds },
+          },
+          select: { actorId: true, entityId: true },
+        })
+      : [];
     const financialVisible = canViewFinancials(user);
     const opportunityActorById = new Map(
       opportunityAudits
         .filter((item): item is typeof item & { actorId: string; entityId: string } => Boolean(item.actorId && item.entityId))
         .map((item) => [item.entityId, item.actorId]),
     );
-    const opportunitiesFor = (userId: string) => opportunities.filter(
-      (item) => opportunityActorById.get(item.id) === userId,
+    const statusActorById = new Map(
+      statusCreationAudits
+        .filter((item): item is typeof item & { actorId: string; entityId: string } => Boolean(item.actorId && item.entityId))
+        .map((item) => [item.entityId, item.actorId]),
     );
-    const opportunitySummary = (items: typeof opportunities) => {
-      const valueFor = (kind: 'active' | 'won' | 'lost') => items
-        .filter((item) => classify(item) === kind)
-        .reduce((sum, item) => sum + Number(item.estimatedValue ?? 0), 0);
+    const attributedWonOpportunities = wonOpportunities.filter(
+      (item) => statusActorById.has(item.id),
+    );
+    const attributedLostOpportunities = lostOpportunities.filter(
+      (item) => statusActorById.has(item.id),
+    );
+    type OpportunityValueRow = { estimatedValue: Prisma.Decimal | null };
+    const opportunitySummary = (
+      active: OpportunityValueRow[],
+      won: OpportunityValueRow[],
+      lost: OpportunityValueRow[],
+    ) => {
+      const valueOf = (items: OpportunityValueRow[]) =>
+        items.reduce((sum, item) => sum + Number(item.estimatedValue ?? 0), 0);
       return {
-        total: items.length,
-        active: items.filter((item) => classify(item) === 'active').length,
-        won: items.filter((item) => classify(item) === 'won').length,
-        lost: items.filter((item) => classify(item) === 'lost').length,
-        totalValue: financialVisible ? items.reduce((sum, item) => sum + Number(item.estimatedValue ?? 0), 0) : null,
-        activeValue: financialVisible ? valueFor('active') : null,
-        wonValue: financialVisible ? valueFor('won') : null,
-        lostValue: financialVisible ? valueFor('lost') : null,
+        total: active.length + won.length + lost.length,
+        active: active.length,
+        won: won.length,
+        lost: lost.length,
+        totalValue: financialVisible
+          ? valueOf([...active, ...won, ...lost])
+          : null,
+        activeValue: financialVisible ? valueOf(active) : null,
+        wonValue: financialVisible ? valueOf(won) : null,
+        lostValue: financialVisible ? valueOf(lost) : null,
       };
     };
+    const opportunitiesFor = (userId: string) =>
+      opportunitySummary(
+        activeCreatedOpportunities.filter(
+          (item) => opportunityActorById.get(item.id) === userId,
+        ),
+        wonOpportunities.filter(
+          (item) => statusActorById.get(item.id) === userId,
+        ),
+        lostOpportunities.filter(
+          (item) => statusActorById.get(item.id) === userId,
+        ),
+      );
     const meetingsFor = (userId: string) => meetings
       .filter((item) => item.organizerId === userId)
       .reduce((sum, item) => sum + item._count.id, 0);
@@ -620,7 +683,7 @@ export class ReportsService {
           completed: completedForMember,
           incomplete: assignedTotalForMember - completedForMember,
         },
-        opportunities: opportunitySummary(opportunitiesFor(member.id)),
+        opportunities: opportunitiesFor(member.id),
       };
     });
 
@@ -634,6 +697,8 @@ export class ReportsService {
           meetings: 'startAt',
           tasks: 'createdAt',
           opportunities: 'audit.createdAt',
+          wonOpportunities: 'wonAt',
+          lostOpportunities: 'lostAt',
         },
       },
       users,
@@ -653,7 +718,11 @@ export class ReportsService {
         completed: completedAssigned,
         incomplete: assignedTotal - completedAssigned,
       },
-      opportunities: opportunitySummary(opportunities),
+      opportunities: opportunitySummary(
+        activeCreatedOpportunities,
+        attributedWonOpportunities,
+        attributedLostOpportunities,
+      ),
       financialVisible,
     };
   }
@@ -674,6 +743,8 @@ export class ReportsService {
           meetings: 'startAt',
           tasks: 'createdAt',
           opportunities: 'audit.createdAt',
+          wonOpportunities: 'wonAt',
+          lostOpportunities: 'lostAt',
         },
       },
       users,

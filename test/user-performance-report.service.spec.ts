@@ -43,8 +43,12 @@ function prismaMock() {
         .fn()
         .mockResolvedValueOnce([{ actorId: selectedUserId, entityId: 'company-1' }])
         .mockResolvedValueOnce([
-          { actorId: selectedUserId, entityId: 'opportunity-1' },
-          { actorId: selectedUserId, entityId: 'opportunity-2' },
+          { actorId: selectedUserId, entityId: 'opportunity-active-1' },
+          { actorId: selectedUserId, entityId: 'opportunity-won-early' },
+        ])
+        .mockResolvedValueOnce([
+          { actorId: selectedUserId, entityId: 'opportunity-won-in-september' },
+          { actorId: selectedUserId, entityId: 'opportunity-lost-in-september' },
         ]),
     },
     task: {
@@ -61,10 +65,18 @@ function prismaMock() {
       ]),
     },
     opportunity: {
-      findMany: jest.fn().mockResolvedValue([
-        { id: 'opportunity-1', estimatedValue: 100, stage: { isTerminal: false, terminalType: null } },
-        { id: 'opportunity-2', estimatedValue: 250, stage: { isTerminal: true, terminalType: 'WON' } },
-      ]),
+      findMany: jest
+        .fn()
+        .mockResolvedValueOnce([
+          { id: 'opportunity-won-in-september', estimatedValue: 400 },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'opportunity-lost-in-september', estimatedValue: 50 },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'opportunity-active-1', estimatedValue: 100, stage: { isTerminal: false, terminalType: null } },
+          { id: 'opportunity-won-early', estimatedValue: 250, stage: { isTerminal: true, terminalType: 'WON' } },
+        ]),
     },
   };
 }
@@ -98,15 +110,40 @@ describe('ReportsService user performance', () => {
       code: 'CALL', label: 'تماس تلفنی', count: 3, percentage: 100,
     });
     expect(result.opportunities).toEqual({
-      total: 2,
+      total: 3,
       active: 1,
       won: 1,
-      lost: 0,
-      totalValue: 350,
+      lost: 1,
+      totalValue: 550,
       activeValue: 100,
-      wonValue: 250,
-      lostValue: 0,
+      wonValue: 400,
+      lostValue: 50,
     });
+    expect(result.members[0].opportunities).toEqual(result.opportunities);
+    expect(prisma.opportunity.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId,
+          wonAt: {
+            gte: new Date('2026-09-01T00:00:00.000Z'),
+            lt: new Date('2026-10-01T00:00:00.000Z'),
+          },
+          stage: { terminalType: 'WON' },
+        }),
+      }),
+    );
+    expect(prisma.opportunity.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId,
+          lostAt: {
+            gte: new Date('2026-09-01T00:00:00.000Z'),
+            lt: new Date('2026-10-01T00:00:00.000Z'),
+          },
+          stage: { terminalType: 'LOST' },
+        }),
+      }),
+    );
     expect(prisma.activity.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
