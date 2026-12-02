@@ -179,6 +179,7 @@ describe("AdvancedReportsService", () => {
     const controller = new ReportsController(
       {} as any,
       {} as any,
+      {} as any,
       advanced,
       {} as any,
       {} as any,
@@ -191,6 +192,7 @@ describe("AdvancedReportsService", () => {
     );
     const context = {
       switchToHttp: () => ({
+        getRequest: () => ({ user }),
         getResponse: () => ({ getHeader: () => "aging-request" }),
       }),
     } as ExecutionContext;

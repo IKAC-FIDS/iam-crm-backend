@@ -5,18 +5,12 @@ import { OwnershipScope } from "../common/dto/ownership-scope.dto";
 import { parseApiDateRange } from "../common/dates/api-date.util";
 import { userTeamScopeWhere } from "../common/tenant/team-scope.util";
 import { getCurrentOrganizationId } from "../common/tenant/tenant-scope.util";
+import { userTeamFilterWhere } from '../common/tenant/team-scope.util';
 import { PrismaService } from "../prisma/prisma.service";
 import { ReportFiltersDto } from "./dto/report-filters.dto";
+import { persianMonthStart, shiftMonth } from './monthly-period';
 
-const MILESTONES = [
-  { key: "engagement", label: "تعامل اولیه", codes: ["LEAD", "CONTACTED", "INTERESTED"] },
-  { key: "qualification", label: "احراز صلاحیت", codes: ["QUALIFIED", "NEEDS_ASSESSMENT"] },
-  { key: "commercial", label: "تجاری", codes: ["PENDING_PRE_INVOICE_APPROVAL"] },
-  { key: "pilot", label: "پایلوت / POC", codes: ["POC_PILOT_SCHEDULED", "POC_PILOT_IN_PROGRESS", "PENDING_POC_PILOT_APPROVAL"] },
-  { key: "delivery", label: "پرداخت / تحویل", codes: ["PENDING_PAYMENT_INVOICE_APPROVAL", "INSTALLATION_SCHEDULED", "INSTALLATION_IN_PROGRESS"] },
-  { key: "acceptance", label: "پذیرش مشتری", codes: ["PENDING_CUSTOMER_ACCEPTANCE"] },
-  { key: "won", label: "مشتری", codes: ["DONE"] },
-] as const;
+type Milestone = { key: string; label: string; codes: string[] };
 
 type CohortOpportunity = {
   id: string;
@@ -68,8 +62,8 @@ export class ConversionHealthService {
 
   private resolvePeriod(filters: ReportFiltersDto) {
     const explicit = parseApiDateRange(filters.startDate, filters.endDate, "startDate", "endDate");
-    if (explicit?.gte || explicit?.lte) {
-      const end = explicit.lte ?? new Date();
+    if (explicit?.gte || explicit?.lte || explicit?.lt) {
+      const end = explicit.lt ? new Date(explicit.lt.getTime() - 1) : explicit.lte ?? new Date();
       const start = explicit.gte ?? new Date(end.getTime() - 90 * 24 * 60 * 60 * 1000);
       return { start, end, isDefault: false };
     }
@@ -92,6 +86,7 @@ export class ConversionHealthService {
       this.ownershipWhere(filters.ownershipScope, user),
     ];
     if (filters.ownerIds?.length) and.push({ ownerId: { in: filters.ownerIds } });
+    if (filters.teams?.length) and.push({ owner: userTeamFilterWhere(filters.teams) });
     if (filters.companyIds?.length) and.push({ companyId: { in: filters.companyIds } });
     if (filters.priorities?.length) and.push({ priority: { in: filters.priorities } });
 
@@ -118,7 +113,7 @@ export class ConversionHealthService {
     });
   }
 
-  private analyze(rows: CohortOpportunity[], start: Date, end: Date) {
+  private analyze(rows: CohortOpportunity[], start: Date, end: Date, definitions: Milestone[]) {
     const total = rows.length;
     const wonIds = new Set<string>();
     const lostIds = new Set<string>();
@@ -126,7 +121,7 @@ export class ConversionHealthService {
     const activeIds = new Set<string>();
     const timeToWinDays: number[] = [];
     const milestoneReached = new Map<string, Set<string>>();
-    MILESTONES.forEach((m) => milestoneReached.set(m.key, new Set()));
+    definitions.forEach((m) => milestoneReached.set(m.key, new Set()));
     let onHoldEntered = 0;
     let onHoldRecovered = 0;
 
@@ -140,15 +135,15 @@ export class ConversionHealthService {
 
     for (const row of rows) {
       ensureMonth(row.createdAt).leads += 1;
-      const visitedCodes = new Set<string>(["LEAD", row.stage.code, ...row.stageHistories.map((h) => h.toStage.code)]);
-      for (const milestone of MILESTONES) {
+      const visitedCodes = new Set<string>([row.stage.code, ...row.stageHistories.map((h) => h.toStage.code)]);
+      for (const milestone of definitions) {
         if (milestone.codes.some((code) => visitedCodes.has(code))) milestoneReached.get(milestone.key)!.add(row.id);
       }
 
-      const wonHistory = row.stageHistories.find((h) => h.toStage.terminalType === "WON" || h.toStage.code === "DONE");
-      const isWon = row.stage.terminalType === "WON" || row.stage.code === "DONE" || Boolean(row.wonAt) || Boolean(wonHistory);
-      const isLost = row.stage.terminalType === "LOST" || ["LOST", "NO_RESPONSE"].includes(row.stage.code);
-      const isOnHold = row.stage.terminalType === "ON_HOLD" || row.stage.code === "ON_HOLD";
+      const wonHistory = row.stageHistories.find((h) => h.toStage.terminalType === "WON");
+      const isWon = row.stage.terminalType === "WON";
+      const isLost = row.stage.terminalType === "LOST";
+      const isOnHold = row.stage.terminalType === "ON_HOLD";
 
       if (isWon) {
         wonIds.add(row.id);
@@ -162,8 +157,8 @@ export class ConversionHealthService {
       else if (isOnHold) onHoldIds.add(row.id);
       else activeIds.add(row.id);
 
-      const enteredHold = row.stageHistories.some((h) => h.toStage.code === "ON_HOLD" || h.toStage.terminalType === "ON_HOLD");
-      const recovered = row.stageHistories.some((h) => (h.fromStage?.code === "ON_HOLD" || h.fromStage?.terminalType === "ON_HOLD") && h.toStage.terminalType !== "ON_HOLD" && h.toStage.code !== "ON_HOLD");
+      const enteredHold = row.stageHistories.some((h) => h.toStage.terminalType === "ON_HOLD");
+      const recovered = row.stageHistories.some((h) => h.fromStage?.terminalType === "ON_HOLD" && h.toStage.terminalType !== "ON_HOLD");
       if (enteredHold) onHoldEntered += 1;
       if (recovered) onHoldRecovered += 1;
 
@@ -176,7 +171,7 @@ export class ConversionHealthService {
       }
     }
 
-    const milestones = MILESTONES.map((m) => {
+    const milestones = definitions.map((m) => {
       const reached = milestoneReached.get(m.key)?.size ?? 0;
       return { key: m.key, label: m.label, reached, reachRate: this.percent(reached, total) };
     });
@@ -219,18 +214,38 @@ export class ConversionHealthService {
   }
 
   async report(filters: ReportFiltersDto, user: CurrentUserPayload) {
-    const period = this.resolvePeriod(filters);
-    const previous = this.previousPeriod(period.start, period.end);
-    const [currentRows, previousRows] = await Promise.all([
+    let period = this.resolvePeriod(filters);
+    let previous = this.previousPeriod(period.start, period.end);
+    if (filters.year && filters.month) {
+      const organization = await this.prisma.organization.findUnique({
+        where: { id: getCurrentOrganizationId(user) }, select: { timezone: true },
+      });
+      const timezone = organization?.timezone ?? 'UTC';
+      const start = persianMonthStart(filters.year, filters.month, timezone);
+      const next = shiftMonth(filters.year, filters.month, 1);
+      const prev = shiftMonth(filters.year, filters.month, -1);
+      const end = persianMonthStart(next.year, next.month, timezone);
+      const cutoff = new Date(Math.min(Date.now(), end.getTime()));
+      const prevStart = persianMonthStart(prev.year, prev.month, timezone);
+      const prevEnd = cutoff < end ? new Date(Math.min(start.getTime(), prevStart.getTime() + cutoff.getTime() - start.getTime())) : start;
+      period = { start, end: new Date(cutoff.getTime() - 1), isDefault: false };
+      previous = { start: prevStart, end: new Date(prevEnd.getTime() - 1) };
+    }
+    const [currentRows, previousRows, stages] = await Promise.all([
       this.loadCohort(filters, user, period.start, period.end),
       this.loadCohort(filters, user, previous.start, previous.end),
+      this.prisma.pipelineStage.findMany({ where: { isActive: true,
+        OR: [{ isTerminal: false }, { terminalType: 'WON' }] },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        select: { id: true, code: true, label: true } }),
     ]);
-    const current = this.analyze(currentRows, period.start, period.end);
-    const previousAnalysis = this.analyze(previousRows, previous.start, previous.end);
+    const definitions = stages.map((s) => ({ key: s.id, label: s.label, codes: [s.code] }));
+    const current = this.analyze(currentRows, period.start, period.end, definitions);
+    const previousAnalysis = this.analyze(previousRows, previous.start, previous.end, definitions);
 
     return {
       definition: {
-        cohort: "Opportunityهایی که در بازه انتخابی ایجاد شده‌اند و نتیجه نهایی آن‌ها مستقل از مسیر میانی بررسی می‌شود.",
+        cohort: "فرصت‌های ایجادشده در ماه انتخابی؛ وضعیت فعلی این گروه بررسی می‌شود، نه کل فروش محقق‌شده ماه یا تصویر تاریخی پایان ماه.",
         conversion: "درصد Opportunityهای Cohort که نهایتاً به Stage با terminalType=WON رسیده‌اند.",
       },
       period: { startDate: period.start.toISOString(), endDate: period.end.toISOString(), defaultedToLast90Days: period.isDefault },

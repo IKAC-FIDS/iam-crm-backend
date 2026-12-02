@@ -68,10 +68,10 @@ function prismaMock() {
       findMany: jest
         .fn()
         .mockResolvedValueOnce([
-          { id: 'opportunity-won-in-september', estimatedValue: 400 },
+          { id: 'opportunity-won-in-september', ownerId: selectedUserId, estimatedValue: 400 },
         ])
         .mockResolvedValueOnce([
-          { id: 'opportunity-lost-in-september', estimatedValue: 50 },
+          { id: 'opportunity-lost-in-september', ownerId: selectedUserId, estimatedValue: 50 },
         ])
         .mockResolvedValueOnce([
           { id: 'opportunity-active-1', estimatedValue: 100, stage: { isTerminal: false, terminalType: null } },

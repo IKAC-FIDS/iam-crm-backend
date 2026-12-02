@@ -503,16 +503,18 @@ export class ReportsService {
             organizationId,
             ...(range ? { wonAt: range } : {}),
             stage: { terminalType: 'WON' },
+            ownerId: actorFilter,
           },
-          select: { id: true, estimatedValue: true },
+          select: { id: true, ownerId: true, estimatedValue: true },
         }),
         this.prisma.opportunity.findMany({
           where: {
             organizationId,
             ...(range ? { lostAt: range } : {}),
             stage: { terminalType: 'LOST' },
+            ownerId: actorFilter,
           },
-          select: { id: true, estimatedValue: true },
+          select: { id: true, ownerId: true, estimatedValue: true },
         }),
         this.prisma.task.groupBy({
           by: ['createdById'],
@@ -586,20 +588,6 @@ export class ReportsService {
     const isActive = (opportunity: (typeof opportunities)[number]) =>
       !opportunity.stage.isTerminal && opportunity.stage.terminalType === null;
     const activeCreatedOpportunities = opportunities.filter(isActive);
-    const statusOpportunityIds = [
-      ...new Set([...wonOpportunities, ...lostOpportunities].map((item) => item.id)),
-    ];
-    const statusCreationAudits = statusOpportunityIds.length
-      ? await this.prisma.auditLog.findMany({
-          where: {
-            organizationId,
-            actorId: actorFilter,
-            action: 'opportunity.created',
-            entityId: { in: statusOpportunityIds },
-          },
-          select: { actorId: true, entityId: true },
-        })
-      : [];
     const financialVisible = canViewFinancials(user);
     const opportunityActorById = new Map(
       opportunityAudits
@@ -607,9 +595,9 @@ export class ReportsService {
         .map((item) => [item.entityId, item.actorId]),
     );
     const statusActorById = new Map(
-      statusCreationAudits
-        .filter((item): item is typeof item & { actorId: string; entityId: string } => Boolean(item.actorId && item.entityId))
-        .map((item) => [item.entityId, item.actorId]),
+      [...wonOpportunities, ...lostOpportunities]
+        .filter((item) => Boolean(item.ownerId))
+        .map((item) => [item.id, item.ownerId]),
     );
     const attributedWonOpportunities = wonOpportunities.filter(
       (item) => statusActorById.has(item.id),

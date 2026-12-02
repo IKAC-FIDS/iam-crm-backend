@@ -20,6 +20,8 @@ import { ReportFiltersDto } from "./dto/report-filters.dto";
 import { AdvancedReportFiltersDto } from "./dto/advanced-report-filters.dto";
 import { AdvancedReportsService } from "./advanced-reports.service";
 import { ReportsService } from "./reports.service";
+import { MonthlyPerformanceService } from './monthly-performance.service';
+import { MonthlyReportDto } from './dto/monthly-report.dto';
 import { ConversionHealthService } from "./conversion-health.service";
 import { CommercialReportsService } from "./commercial-reports.service";
 import { DataQualityService } from "./data-quality.service";
@@ -48,6 +50,7 @@ const FINANCIAL_EXPORTS = new Set([
 export class ReportsController {
   constructor(
     private reportsService: ReportsService,
+    private monthlyPerformance: MonthlyPerformanceService,
     private conversionHealthService: ConversionHealthService,
     private advancedReportsService: AdvancedReportsService,
     private commercialReportsService: CommercialReportsService,
@@ -196,6 +199,14 @@ export class ReportsController {
     @CurrentUser() user: CurrentUserPayload,
   ) {
     return this.reportsService.getActivityReport(filters, user);
+  }
+
+  @Get('monthly-performance')
+  getMonthlyPerformance(
+    @Query() query: MonthlyReportDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.monthlyPerformance.report(query, user);
   }
 
   @Get("user-performance")

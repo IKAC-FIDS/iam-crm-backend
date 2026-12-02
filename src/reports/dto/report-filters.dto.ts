@@ -1,6 +1,7 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Priority } from '@prisma/client';
-import { IsArray, IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsArray, IsEnum, IsOptional, IsString, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { IsApiDateString } from '../../common/validators/api-date-string.validator';
 import { OwnershipScope } from '../../common/dto/ownership-scope.dto';
 
@@ -13,6 +14,14 @@ const csv = ({ value }: { value: unknown }): string[] | undefined => {
 };
 
 export class ReportFiltersDto {
+  @ApiPropertyOptional({ type: Number, minimum: 1300, maximum: 1600 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1300) @Max(1600)
+  year?: number;
+
+  @ApiPropertyOptional({ type: Number, minimum: 1, maximum: 12 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(12)
+  month?: number;
+
   @IsOptional()
   @IsEnum(OwnershipScope)
   ownershipScope?: OwnershipScope;

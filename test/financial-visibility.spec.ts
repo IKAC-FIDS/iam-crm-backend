@@ -5,14 +5,14 @@ import {
 import type { CurrentUserPayload } from "../src/common/decorators/current-user.decorator";
 import { ReportsController } from "../src/reports/reports.controller";
 import { PERMISSIONS_KEY } from "../src/common/decorators/permissions.decorator";
+import { tenantUser } from './helpers/tenant-user';
 
 function user(permissions: string[], role: CurrentUserPayload["role"] = "REP") {
+  const actor = tenantUser<CurrentUserPayload>({ userId: 'user-1', email: 'user@example.com', role });
   return {
-    userId: "user-1",
-    email: "user@example.com",
-    role,
-    tenantContext: { permissions },
-  } as CurrentUserPayload;
+    ...actor,
+    tenantContext: { ...actor.tenantContext!, permissions },
+  };
 }
 
 describe("financial visibility", () => {
@@ -72,6 +72,7 @@ describe("financial visibility", () => {
   it("rejects a monetary export before generating a file", async () => {
     const exportReport = jest.fn();
     const controller = new ReportsController(
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
