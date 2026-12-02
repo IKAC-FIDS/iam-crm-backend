@@ -41,6 +41,7 @@ const PUBLIC_OPERATIONS = new Set([
   "POST /api/portal/auth/login",
   "POST /api/portal/auth/select-company",
   "POST /api/portal/auth/accept-invitation",
+  "POST /api/portal/auth/reset-password",
 ]);
 
 const PLATFORM_PATHS = [

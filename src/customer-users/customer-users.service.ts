@@ -26,7 +26,7 @@ export class CustomerUsersService {
     const company = await this.access.assertCompany(companyId, organizationId);
     const [memberships, invitations] = await Promise.all([
       this.prisma.customerCompanyMembership.findMany({ where: { companyId, organizationId }, include: { user: { select: { id: true, fullName: true, email: true, isActive: true } } }, orderBy: { createdAt: 'desc' } }),
-      this.prisma.customerInvitation.findMany({ where: { companyId, organizationId, acceptedAt: null, revokedAt: null, replacedByInvitationId: null, expiresAt: { gt: new Date() } }, select: { id: true, normalizedEmail: true, role: true, expiresAt: true, createdAt: true }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.customerInvitation.findMany({ where: { companyId, organizationId, acceptedAt: null, revokedAt: null, replacedByInvitationId: null }, select: { id: true, normalizedEmail: true, role: true, expiresAt: true, createdAt: true }, orderBy: { createdAt: 'desc' } }),
     ]);
     return { portalEnabled: company.portalEnabled, portalEnabledAt: company.portalEnabledAt, memberships, invitations };
   }

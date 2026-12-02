@@ -1,10 +1,13 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { PrismaService } from '../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { CustomerAccessService } from './customer-access.service';
 
 interface Payload {
+  passwordVersion?: string;
   sub?: string;
   email?: string;
   principalType?: string;
@@ -13,7 +16,7 @@ interface Payload {
 
 @Injectable()
 export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') {
-  constructor(config: ConfigService, private readonly access: CustomerAccessService) {
+  constructor(config: ConfigService, private readonly access: CustomerAccessService, private readonly prisma: PrismaService) {
     const secret = config.get<string>('JWT_SECRET');
     if (!secret) throw new Error('JWT_SECRET is not configured');
     super({
@@ -29,6 +32,8 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
       throw new UnauthorizedException('Invalid portal token');
     }
     const membership = await this.access.resolve(payload.sub, payload.customerMembershipId);
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { passwordHash: true } });
+    if (!user || !payload.passwordVersion || payload.passwordVersion !== createHash('sha256').update(user.passwordHash).digest('hex')) throw new UnauthorizedException('رمز حساب تغییر کرده است؛ دوباره وارد شوید');
     return {
       userId: membership.userId,
       email: membership.user.email,

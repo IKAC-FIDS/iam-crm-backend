@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { PortalRecoveryService } from '../portal-auth/portal-recovery.service';
 import { CustomerRole } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, CurrentUserPayload } from '../common/decorators/current-user.decorator';
@@ -17,7 +18,10 @@ import { InviteCustomerDto, SetCompanyPortalEnabledDto, UpdateCustomerMembership
 @Controller('companies/:companyId/portal-access')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class InternalCustomerUsersController {
-  constructor(private readonly service: CustomerUsersService) {}
+  constructor(private readonly service: CustomerUsersService, private readonly recovery: PortalRecoveryService) {}
+  @Post('memberships/:membershipId/password-recovery') @Permissions('company-customer-user:manage')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  recover(@Param('companyId') companyId: string, @Param('membershipId') membershipId: string, @CurrentUser() user: CurrentUserPayload) { return this.recovery.send(companyId, getCurrentOrganizationId(user), membershipId, user.userId); }
   @Get() @Permissions('company-customer-user:view')
   overview(@Param('companyId') companyId: string, @CurrentUser() user: CurrentUserPayload) { return this.service.overview(companyId, getCurrentOrganizationId(user)); }
   @Patch() @Permissions('company-customer-user:manage')

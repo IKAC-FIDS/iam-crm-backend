@@ -6,6 +6,11 @@ export class PortalLoginDto {
   @IsOptional() @IsUUID() companyId?: string;
 }
 
+export class ResetPortalPasswordDto {
+  @IsString() @Length(32, 2048) token!: string;
+  @IsString() @Length(8, 72) password!: string;
+}
+
 export class PortalSelectCompanyDto {
   @IsString() selectionToken!: string;
   @IsUUID() companyId!: string;

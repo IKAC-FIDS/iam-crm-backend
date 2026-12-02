@@ -147,7 +147,7 @@ export class PortalAuthService {
 
   private async accessResponse(user: any, membership: any) {
     return {
-      accessToken: await this.jwt.signAsync({ sub: user.id, email: user.email, principalType: 'CUSTOMER', customerMembershipId: membership.id }, { audience: 'neshane-op-portal', expiresIn: this.config.get<string>('JWT_EXPIRES_IN', '15m') }),
+      accessToken: await this.jwt.signAsync({ sub: user.id, email: user.email, principalType: 'CUSTOMER', customerMembershipId: membership.id, passwordVersion: createHash('sha256').update(user.passwordHash).digest('hex') }, { audience: 'neshane-op-portal', expiresIn: this.config.get<string>('JWT_EXPIRES_IN', '15m') }),
       accessTokenExpiresIn: this.config.get<string>('JWT_EXPIRES_IN', '15m'),
       user: { id: user.id, fullName: user.fullName, email: user.email, principalType: 'CUSTOMER' as const },
       activeCompany: this.companyOption(membership),

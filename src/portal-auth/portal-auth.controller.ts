@@ -8,11 +8,16 @@ import { PortalJwtAuthGuard } from '../customer-access/portal-jwt-auth.guard';
 import type { PortalPrincipal } from '../customer-access/portal-principal';
 import { AcceptCustomerInvitationDto, PortalLoginDto, PortalSelectCompanyDto, PortalSwitchCompanyDto } from './dto/portal-auth.dto';
 import { PortalAuthService } from './portal-auth.service';
+import { PortalRecoveryService } from './portal-recovery.service';
+import { ResetPortalPasswordDto } from './dto/portal-auth.dto';
 
 @Controller('portal/auth')
 @UseGuards(CookieOriginGuard)
 export class PortalAuthController {
-  constructor(private readonly service: PortalAuthService) {}
+  constructor(private readonly service: PortalAuthService, private readonly recovery: PortalRecoveryService) {}
+
+  @Post('reset-password') @HttpCode(200) @Throttle({ default: { limit: 5, ttl: 60000 } })
+  resetPassword(@Body() dto: ResetPortalPasswordDto) { return this.recovery.reset(dto.token, dto.password); }
 
   @Post('login') @HttpCode(200) @Throttle({ default: { limit: 5, ttl: 60000 } })
   async login(@Body() dto: PortalLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
