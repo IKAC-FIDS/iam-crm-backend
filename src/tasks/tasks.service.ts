@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ConversationEntityType,
   NotificationEntityType,
   NotificationPriority,
   NotificationType,
@@ -101,6 +102,7 @@ const taskInclude = {
       id: true,
       fullName: true,
       email: true,
+      avatarObjectKey: true,
     },
   },
   completedBy: {
@@ -110,7 +112,9 @@ const taskInclude = {
       email: true,
     },
   },
-  reviewer: { select: { id: true, fullName: true, email: true } },
+  reviewer: {
+    select: { id: true, fullName: true, email: true, avatarObjectKey: true },
+  },
   reviewRounds: {
     take: 1,
     orderBy: { roundNumber: 'desc' as const },
@@ -179,6 +183,13 @@ type TaskWithRelations = Prisma.TaskGetPayload<{
   include: typeof taskInclude;
 }>;
 
+type TaskMentionUser = {
+  id: string;
+  fullName: string;
+  email: string;
+  avatarObjectKey: string | null;
+};
+
 type TaskRelationResolution = {
   companyId: string | null;
   personId: string | null;
@@ -226,9 +237,13 @@ export class TasksService {
     ]);
 
     const totalPages = Math.ceil(total / limit);
+    const dataWithMentions = await this.attachMentionedUsers(
+      data,
+      getCurrentOrganizationId(user),
+    );
 
     return {
-      data,
+      data: dataWithMentions,
       meta: {
         total,
         page,
@@ -238,6 +253,113 @@ export class TasksService {
         hasPrevious: page > 1,
       },
     };
+  }
+
+  private async attachMentionedUsers<T extends { id: string }>(
+    tasks: T[],
+    organizationId: string,
+  ): Promise<Array<T & { mentionedUsers: TaskMentionUser[] }>> {
+    if (!tasks.length) return [];
+
+    const threads = await this.prisma.conversationThread.findMany({
+      where: {
+        organizationId,
+        entityType: ConversationEntityType.TASK,
+        entityId: { in: tasks.map((task) => task.id) },
+      },
+      select: { id: true, entityId: true },
+    });
+
+    if (!threads.length) {
+      return tasks.map((task) => ({ ...task, mentionedUsers: [] }));
+    }
+
+    const taskIdByThreadId = new Map(
+      threads.map((thread) => [thread.id, thread.entityId]),
+    );
+    const messages = await this.prisma.conversationMessage.findMany({
+      where: {
+        organizationId,
+        threadId: { in: threads.map((thread) => thread.id) },
+        deletedAt: null,
+      },
+      select: { id: true, threadId: true },
+    });
+
+    if (!messages.length) {
+      return tasks.map((task) => ({ ...task, mentionedUsers: [] }));
+    }
+
+    const threadIdByMessageId = new Map(
+      messages.map((message) => [message.id, message.threadId]),
+    );
+    const mentionAudits = await this.prisma.auditLog.findMany({
+      where: {
+        organizationId,
+        entityType: 'conversation-message',
+        entityId: { in: messages.map((message) => message.id) },
+        action: 'conversation.message_created',
+      },
+      select: { entityId: true, metadata: true },
+    });
+
+    const mentionedUserIdsByTaskId = new Map<string, Set<string>>();
+
+    for (const audit of mentionAudits) {
+      if (!audit.entityId) continue;
+
+      const metadata = audit.metadata as
+        | { mentionedUserIds?: unknown }
+        | null;
+      const mentionedUserIds = Array.isArray(metadata?.mentionedUserIds)
+        ? metadata.mentionedUserIds.filter(
+            (value): value is string => typeof value === 'string',
+          )
+        : [];
+
+      if (!mentionedUserIds.length) continue;
+
+      const threadId = threadIdByMessageId.get(audit.entityId);
+      const taskId = threadId ? taskIdByThreadId.get(threadId) : undefined;
+
+      if (!taskId) continue;
+
+      const existing =
+        mentionedUserIdsByTaskId.get(taskId) ?? new Set<string>();
+
+      for (const userId of mentionedUserIds) existing.add(userId);
+
+      mentionedUserIdsByTaskId.set(taskId, existing);
+    }
+
+    const mentionedUserIds = [
+      ...new Set(
+        [...mentionedUserIdsByTaskId.values()].flatMap((ids) => [...ids]),
+      ),
+    ];
+    const users = mentionedUserIds.length
+      ? await this.prisma.user.findMany({
+          where: {
+            organizationId,
+            id: { in: mentionedUserIds },
+            isActive: true,
+          },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarObjectKey: true,
+          },
+        })
+      : [];
+    const userById = new Map(users.map((user) => [user.id, user]));
+
+    return tasks.map((task) => ({
+      ...task,
+      mentionedUsers: [...(mentionedUserIdsByTaskId.get(task.id) ?? [])]
+        .map((id) => userById.get(id))
+        .filter((user): user is TaskMentionUser => Boolean(user)),
+    }));
   }
 
   private buildListOrderBy(

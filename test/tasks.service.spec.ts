@@ -54,11 +54,15 @@ function createPrismaService() {
         isActive: true,
         role: UserRole.ADMIN,
       }),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     team: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     meeting: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     activity: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     productCatalogItem: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn() },
+    conversationThread: { findMany: jest.fn().mockResolvedValue([]) },
+    conversationMessage: { findMany: jest.fn().mockResolvedValue([]) },
+    auditLog: { findMany: jest.fn().mockResolvedValue([]) },
   };
 }
 
@@ -554,5 +558,43 @@ describe('TasksService list ordering', () => {
         take: 10,
       }),
     );
+  });
+});
+
+describe('TasksService mention participants', () => {
+  it('attaches users mentioned in the task conversation to list rows', async () => {
+    const prisma = createPrismaService();
+    prisma.task.findMany.mockResolvedValue([task()]);
+    prisma.conversationThread.findMany.mockResolvedValue([
+      { id: 'thread-1', entityId: 'task-1' },
+    ]);
+    prisma.conversationMessage.findMany.mockResolvedValue([
+      { id: 'message-1', threadId: 'thread-1' },
+    ]);
+    prisma.auditLog.findMany.mockResolvedValue([
+      {
+        entityId: 'message-1',
+        metadata: { mentionedUserIds: ['user-2', 'user-1'] },
+      },
+    ]);
+    prisma.user.findMany.mockResolvedValue([
+      {
+        id: 'user-2',
+        fullName: 'کاربر منشن‌شده',
+        email: 'mentioned@example.com',
+        avatarObjectKey: null,
+      },
+    ]);
+
+    const result = await createService(prisma).findAll({ page: 1, limit: 20 }, user);
+
+    expect(result.data[0].mentionedUsers).toEqual([
+      {
+        id: 'user-2',
+        fullName: 'کاربر منشن‌شده',
+        email: 'mentioned@example.com',
+        avatarObjectKey: null,
+      },
+    ]);
   });
 });
