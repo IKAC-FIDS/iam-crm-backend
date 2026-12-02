@@ -63,6 +63,9 @@ function createPrismaService() {
     conversationThread: { findMany: jest.fn().mockResolvedValue([]) },
     conversationMessage: { findMany: jest.fn().mockResolvedValue([]) },
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+    taskUserPreference: {
+      upsert: jest.fn().mockResolvedValue({ taskId: 'task-1', isPinned: true }),
+    },
   };
 }
 
@@ -596,5 +599,81 @@ describe('TasksService mention participants', () => {
         avatarObjectKey: null,
       },
     ]);
+  });
+});
+
+describe('TasksService pinning', () => {
+  it('filters only tasks pinned by the current user', async () => {
+    const prisma = createPrismaService();
+    prisma.task.findMany.mockResolvedValue([]);
+
+    await createService(prisma).findAll(
+      { page: 1, limit: 20, pinnedOnly: 'true' },
+      user,
+    );
+
+    const where = prisma.task.findMany.mock.calls[0][0].where;
+    expect(where.AND).toContainEqual({
+      userPreferences: {
+        some: {
+          organizationId,
+          userId: user.userId,
+          isPinned: true,
+        },
+      },
+    });
+  });
+
+  it('excludes tasks pinned by the current user', async () => {
+    const prisma = createPrismaService();
+    prisma.task.findMany.mockResolvedValue([]);
+
+    await createService(prisma).findAll(
+      { page: 1, limit: 20, excludePinned: 'true' },
+      user,
+    );
+
+    const where = prisma.task.findMany.mock.calls[0][0].where;
+    expect(where.AND).toContainEqual({
+      userPreferences: {
+        none: {
+          organizationId,
+          userId: user.userId,
+          isPinned: true,
+        },
+      },
+    });
+  });
+
+  it('rejects contradictory pin filters', async () => {
+    const prisma = createPrismaService();
+
+    await expect(
+      createService(prisma).findAll(
+        { page: 1, limit: 20, pinnedOnly: 'true', excludePinned: 'true' },
+        user,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('stores pinning as a current-user task preference', async () => {
+    const prisma = createPrismaService();
+    prisma.task.findFirst.mockResolvedValue(task());
+
+    await createService(prisma).setPinned('task-1', { isPinned: true }, user);
+
+    expect(prisma.taskUserPreference.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          organizationId_userId_taskId: {
+            organizationId,
+            userId: user.userId,
+            taskId: 'task-1',
+          },
+        },
+        create: expect.objectContaining({ isPinned: true }),
+        update: { isPinned: true },
+      }),
+    );
   });
 });

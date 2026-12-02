@@ -30,6 +30,7 @@ import { CreateTaskDto } from './dto/create-task.dto';
 import { FindTasksDto } from './dto/find-tasks.dto';
 import { RescheduleTaskDto } from './dto/reschedule-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
+import { UpdateTaskPinDto } from './dto/update-task-pin.dto';
 import { ReassignTaskDto } from './dto/reassign-task.dto';
 import { CreateSubtaskDto } from './dto/create-subtask.dto';
 import { FindTaskEntityOptionsDto, FindTaskOptionsDto } from './dto/find-task-options.dto';
@@ -224,11 +225,19 @@ export class TasksService {
     const limit = query.limit ?? 20;
 
     const where = this.buildWhere(query, user);
+    const organizationId = getCurrentOrganizationId(user);
 
     const [data, total] = await Promise.all([
       this.prisma.task.findMany({
         where,
-        include: taskInclude,
+        include: {
+          ...taskInclude,
+          userPreferences: {
+            where: { organizationId, userId: user.userId },
+            select: { isPinned: true },
+            take: 1,
+          },
+        },
         orderBy: this.buildListOrderBy(query),
         skip: (page - 1) * limit,
         take: limit,
@@ -239,11 +248,14 @@ export class TasksService {
     const totalPages = Math.ceil(total / limit);
     const dataWithMentions = await this.attachMentionedUsers(
       data,
-      getCurrentOrganizationId(user),
+      organizationId,
     );
 
     return {
-      data: dataWithMentions,
+      data: dataWithMentions.map(({ userPreferences, ...task }) => ({
+        ...task,
+        isPinned: userPreferences?.[0]?.isPinned ?? false,
+      })),
       meta: {
         total,
         page,
@@ -360,6 +372,33 @@ export class TasksService {
         .map((id) => userById.get(id))
         .filter((user): user is TaskMentionUser => Boolean(user)),
     }));
+  }
+
+  async setPinned(
+    id: string,
+    dto: UpdateTaskPinDto,
+    user: CurrentUserPayload,
+  ) {
+    const task = await this.getTaskInScope(id, user);
+    const organizationId = getCurrentOrganizationId(user);
+
+    return this.prisma.taskUserPreference.upsert({
+      where: {
+        organizationId_userId_taskId: {
+          organizationId,
+          userId: user.userId,
+          taskId: task.id,
+        },
+      },
+      create: {
+        organizationId,
+        userId: user.userId,
+        taskId: task.id,
+        isPinned: dto.isPinned,
+      },
+      update: { isPinned: dto.isPinned },
+      select: { taskId: true, isPinned: true },
+    });
   }
 
   private buildListOrderBy(
@@ -1002,6 +1041,12 @@ export class TasksService {
     query: FindTasksDto,
     user: CurrentUserPayload,
   ): Prisma.TaskWhereInput {
+    if (query.pinnedOnly === 'true' && query.excludePinned === 'true') {
+      throw new BadRequestException(
+        'pinnedOnly=true cannot be combined with excludePinned=true',
+      );
+    }
+
     if (
       query.overdueOnly === 'true' &&
       query.status &&
@@ -1045,6 +1090,30 @@ export class TasksService {
     if (query.awaitingMyReview === 'true') {
       if (!this.hasPermission(user, 'task:review')) throw new ForbiddenException('task:review permission is required');
       and.push({ reviewStatus: TaskReviewStatus.PENDING_REVIEW, reviewerId: user.userId });
+    }
+
+    if (query.pinnedOnly === 'true') {
+      and.push({
+        userPreferences: {
+          some: {
+            organizationId: getCurrentOrganizationId(user),
+            userId: user.userId,
+            isPinned: true,
+          },
+        },
+      });
+    }
+
+    if (query.excludePinned === 'true') {
+      and.push({
+        userPreferences: {
+          none: {
+            organizationId: getCurrentOrganizationId(user),
+            userId: user.userId,
+            isPinned: true,
+          },
+        },
+      });
     }
 
     if (query.view === 'mine') and.push({ assignedToId: user.userId });
