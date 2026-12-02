@@ -103,4 +103,12 @@ export class FindTasksDto extends PaginationDto {
   @IsOptional()
   @IsBooleanString()
   awaitingMyReview?: string;
+
+  @IsOptional()
+  @IsIn(['createdAt', 'updatedAt', 'dueAt', 'priority'])
+  sortBy?: 'createdAt' | 'updatedAt' | 'dueAt' | 'priority';
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
 }

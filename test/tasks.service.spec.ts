@@ -521,3 +521,38 @@ describe('TasksService permission-driven assignment', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('TasksService list ordering', () => {
+  it('defaults to newest created tasks with a stable id tie-breaker', async () => {
+    const prisma = createPrismaService();
+    prisma.task.findMany.mockResolvedValue([]);
+
+    await createService(prisma).findAll({ page: 1, limit: 20 }, user);
+
+    expect(prisma.task.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 0,
+        take: 20,
+      }),
+    );
+  });
+
+  it('honors sortBy and sortOrder query parameters', async () => {
+    const prisma = createPrismaService();
+    prisma.task.findMany.mockResolvedValue([]);
+
+    await createService(prisma).findAll(
+      { page: 2, limit: 10, sortBy: 'dueAt', sortOrder: 'asc' },
+      user,
+    );
+
+    expect(prisma.task.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+        skip: 10,
+        take: 10,
+      }),
+    );
+  });
+});

@@ -218,10 +218,7 @@ export class TasksService {
       this.prisma.task.findMany({
         where,
         include: taskInclude,
-        orderBy: [
-          { dueAt: 'asc' },
-          { createdAt: 'desc' },
-        ],
+        orderBy: this.buildListOrderBy(query),
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -241,6 +238,15 @@ export class TasksService {
         hasPrevious: page > 1,
       },
     };
+  }
+
+  private buildListOrderBy(
+    query: FindTasksDto,
+  ): Prisma.TaskOrderByWithRelationInput[] {
+    const sortBy = query.sortBy ?? 'createdAt';
+    const direction = query.sortOrder ?? 'desc';
+
+    return [{ [sortBy]: direction }, { id: direction }];
   }
 
   async findOne(id: string, user: CurrentUserPayload) {
