@@ -12,6 +12,7 @@ import { userTeamScopeWhere } from "../common/tenant/team-scope.util";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateOpportunityLineItemDto } from "./dto/create-opportunity-line-item.dto";
 import { UpdateOpportunityLineItemDto } from "./dto/update-opportunity-line-item.dto";
+import { lockOpportunity, synchronizeInventory } from '../product-catalog/inventory';
 
 const lineItemInclude = {
   product: {
@@ -72,7 +73,39 @@ export class OpportunityLineItemsService {
     return item;
   }
 
-  async create(
+  async create(opportunityId: string, dto: CreateOpportunityLineItemDto, user: CurrentUserPayload) {
+    if (!dto.productId) throw new BadRequestException('انتخاب محصول از کتابخانه الزامی است');
+    return this.inventoryWrite(opportunityId, user, (service) => service.createInternal(opportunityId, dto, user));
+  }
+
+  async update(opportunityId: string, lineItemId: string, dto: UpdateOpportunityLineItemDto, user: CurrentUserPayload) {
+    if (dto.productId === null) throw new BadRequestException('انتخاب محصول از کتابخانه الزامی است');
+    return this.inventoryWrite(opportunityId, user, (service) => service.updateInternal(opportunityId, lineItemId, dto, user));
+  }
+
+  async remove(opportunityId: string, lineItemId: string, user: CurrentUserPayload) {
+    return this.inventoryWrite(opportunityId, user, (service) => service.removeInternal(opportunityId, lineItemId, user), true);
+  }
+
+  private async inventoryWrite(opportunityId: string, user: CurrentUserPayload,
+    write: (service: OpportunityLineItemsService) => Promise<{ id: string }>, deleting = false) {
+    const records: Parameters<AuditLogService['record']>[0][] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
+      const opportunity = await lockOpportunity(tx, opportunityId, getCurrentOrganizationId(user));
+      if (opportunity.stage.terminalType === 'WON') throw new BadRequestException('برای ویرایش اقلام، ابتدا فرصت موفق را به وضعیت فعال بازگردانید');
+      const before = await tx.opportunityLineItem.findMany({ where: { opportunityId } });
+      if (before.some((l) => l.stockDelivered)) throw new BadRequestException('کالای تحویل‌شده باید پیش از ویرایش اقلام به انبار بازگردد');
+      const service = new OpportunityLineItemsService(tx as unknown as PrismaService,
+        { record: async (record: Parameters<AuditLogService['record']>[0]) => { records.push(record); } } as unknown as AuditLogService);
+      const item = await write(service);
+      await synchronizeInventory(tx, opportunityId, getCurrentOrganizationId(user), user.userId, before);
+      return deleting ? item : tx.opportunityLineItem.findUniqueOrThrow({ where: { id: item.id }, include: lineItemInclude });
+    });
+    for (const record of records) await this.audit.record(record);
+    return result;
+  }
+
+  private async createInternal(
     opportunityId: string,
     dto: CreateOpportunityLineItemDto,
     user: CurrentUserPayload,
@@ -81,6 +114,10 @@ export class OpportunityLineItemsService {
       opportunityId,
       user,
     );
+    if (dto.inventoryRequestId) {
+      const existing = await this.prisma.opportunityLineItem.findFirst({ where: { opportunityId, inventoryRequestId: dto.inventoryRequestId }, include: lineItemInclude });
+      if (existing) return existing;
+    }
     const product = dto.productId
       ? await this.getActiveProduct(dto.productId)
       : null;
@@ -131,6 +168,8 @@ export class OpportunityLineItemsService {
         productPriceHistoryId: priceSnapshot.historyId,
         description: dto.description?.trim() || undefined,
         quantity,
+        reserveStock: dto.reserveStock ?? false,
+        inventoryRequestId: dto.inventoryRequestId,
         unitPrice,
         discountAmount,
         taxAmount,
@@ -156,7 +195,7 @@ export class OpportunityLineItemsService {
     return item;
   }
 
-  async update(
+  private async updateInternal(
     opportunityId: string,
     lineItemId: string,
     dto: UpdateOpportunityLineItemDto,
@@ -264,6 +303,7 @@ export class OpportunityLineItemsService {
     );
 
     const data: Prisma.OpportunityLineItemUncheckedUpdateInput = {
+      reserveStock: dto.reserveStock ?? current.reserveStock,
       productId,
       productCodeSnapshot,
       productNameSnapshot,
@@ -308,7 +348,7 @@ export class OpportunityLineItemsService {
     return updated;
   }
 
-  async remove(
+  private async removeInternal(
     opportunityId: string,
     lineItemId: string,
     user: CurrentUserPayload,

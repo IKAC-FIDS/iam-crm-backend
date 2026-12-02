@@ -21,6 +21,8 @@ import { UpdateProductCatalogItemDto } from "./dto/update-product-catalog-item.d
 import { ProductCatalogService } from "./product-catalog.service";
 import { ProductPriceHistoryService } from "./product-price-history.service";
 import { FindProductPriceHistoryDto } from "./dto/find-product-price-history.dto";
+import { PrismaService } from '../prisma/prisma.service';
+import { getCurrentOrganizationId } from '../common/tenant/tenant-scope.util';
 
 @Controller("product-catalog")
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -28,6 +30,7 @@ export class ProductCatalogController {
   constructor(
     private readonly service: ProductCatalogService,
     private readonly history: ProductPriceHistoryService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get(":id/price-history")
@@ -41,8 +44,10 @@ export class ProductCatalogController {
 
   @Get()
   @Permissions("product:view")
-  findAll(@Query() query: FindProductCatalogItemsDto) {
-    return this.service.findAll(query);
+  async findAll(@Query() query: FindProductCatalogItemsDto, @CurrentUser() user: CurrentUserPayload) {
+    const result = await this.service.findAll(query);
+    const balances = await this.prisma.inventoryBalance.findMany({ where: { organizationId: getCurrentOrganizationId(user), productId: { in: result.data.map((p) => p.id) } } });
+    return { ...result, data: result.data.map((p) => ({ ...p, availableStock: balances.find((b) => b.productId === p.id)?.available ?? 0 })) };
   }
 
   @Post()

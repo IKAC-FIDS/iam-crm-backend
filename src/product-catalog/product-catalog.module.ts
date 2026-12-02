@@ -1,11 +1,12 @@
 import { Module } from "@nestjs/common";
+import { InventoryController } from './inventory.controller';
 import { ProductCatalogController } from "./product-catalog.controller";
 import { ProductCatalogService } from "./product-catalog.service";
 import { ProductPricingService } from "./product-pricing.service";
 import { ProductPriceHistoryService } from "./product-price-history.service";
 
 @Module({
-  controllers: [ProductCatalogController],
+  controllers: [ProductCatalogController, InventoryController],
   providers: [
     ProductCatalogService,
     ProductPricingService,

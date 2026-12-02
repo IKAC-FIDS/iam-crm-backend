@@ -1,3 +1,4 @@
+import { lockOpportunity, synchronizeInventory } from '../product-catalog/inventory';
 import {
   BadRequestException,
   ForbiddenException,
@@ -489,6 +490,7 @@ export class OpportunitiesService {
     }
 
     const target = await this.resolveStage(dto.stageId, dto.stage);
+    if (target.id === current.stageId) return current;
 
     await this.pipelineConfig.assertTransitionAllowed(
       current.stageId,
@@ -498,8 +500,19 @@ export class OpportunitiesService {
 
     const now = new Date();
 
-    const [updated] = await this.prisma.$transaction([
-      this.prisma.opportunity.update({
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const locked = await lockOpportunity(tx, id, getCurrentOrganizationId(user));
+      if (locked.stageId !== current.stageId) throw new BadRequestException('وضعیت فرصت تغییر کرده است؛ صفحه را تازه‌سازی کنید');
+      if (locked.archivedAt) throw new BadRequestException('Archived opportunities cannot change stage');
+      const before = await tx.opportunityLineItem.findMany({ where: { opportunityId: id } });
+      if (locked.stage.terminalType === 'WON' && target.terminalType !== 'WON') {
+        if (dto.stockReturned === undefined && before.some((l) => l.stockDeducted.gt(0))) {
+          throw new BadRequestException({ code: 'STOCK_RETURN_CONFIRMATION_REQUIRED', message: 'آیا کالاهای این فرصت به انبار برگشته‌اند؟' });
+        }
+        await tx.opportunityLineItem.updateMany({ where: { opportunityId: id, stockDeducted: { gt: 0 } },
+          data: { stockDelivered: dto.stockReturned === false } });
+      }
+      const result = await tx.opportunity.update({
         where: { id },
         data: {
           stageId: target.id,
@@ -507,9 +520,9 @@ export class OpportunitiesService {
           lostAt: target.terminalType === 'LOST' ? now : null,
         },
         include: opportunityInclude,
-      }),
+      });
 
-      this.prisma.opportunityStageHistory.create({
+      await tx.opportunityStageHistory.create({
         data: {
           opportunityId: id,
           fromStageId: current.stageId,
@@ -517,9 +530,9 @@ export class OpportunitiesService {
           changedById: user.userId,
           note: dto.note,
         },
-      }),
+      });
 
-      this.prisma.activity.create({
+      await tx.activity.create({
         data: {
           companyId: current.companyId,
           opportunityId: id,
@@ -528,8 +541,13 @@ export class OpportunitiesService {
           notes: dto.note,
           outcome: `${current.stage.code} -> ${target.code}`,
         },
-      }),
-    ]);
+      });
+      if (!(locked.stage.terminalType === 'WON' && target.terminalType === 'WON')) await synchronizeInventory(tx, id, getCurrentOrganizationId(user), user.userId, before,
+        { canDropReservations: locked.stage.terminalType === 'LOST' || locked.stage.releaseStockReservations,
+          dropInsufficientReservations: dto.dropInsufficientReservations &&
+          (locked.stage.terminalType === 'LOST' || locked.stage.releaseStockReservations) });
+      return result;
+    });
 
     await this.audit.record({
       actorId: user.userId,
@@ -608,7 +626,11 @@ export class OpportunitiesService {
       throw new BadRequestException('Opportunity is already archived');
     }
 
-    const updated = await this.prisma.opportunity.update({
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const locked = await lockOpportunity(tx, id, getCurrentOrganizationId(user));
+      if (locked.archivedAt) throw new BadRequestException('Opportunity is already archived');
+      const before = await tx.opportunityLineItem.findMany({ where: { opportunityId: id } });
+      const result = await tx.opportunity.update({
       where: { id },
       data: {
         archivedAt: new Date(),
@@ -616,6 +638,9 @@ export class OpportunitiesService {
         archiveReason: dto.reason,
       },
       include: opportunityInclude,
+      });
+      if (locked.stage.terminalType !== 'WON') await synchronizeInventory(tx, id, getCurrentOrganizationId(user), user.userId, before);
+      return result;
     });
     await this.quota.synchronizeInventory(
       getCurrentOrganizationId(user),
@@ -652,7 +677,11 @@ export class OpportunitiesService {
     );
     let updated;
     try {
-      updated = await this.prisma.opportunity.update({
+      updated = await this.prisma.$transaction(async (tx) => {
+        const locked = await lockOpportunity(tx, id, getCurrentOrganizationId(user));
+        if (!locked.archivedAt) throw new BadRequestException('Opportunity is not archived');
+        const before = await tx.opportunityLineItem.findMany({ where: { opportunityId: id } });
+        const result = await tx.opportunity.update({
         where: { id },
         data: {
           archivedAt: null,
@@ -660,6 +689,9 @@ export class OpportunitiesService {
           archiveReason: null,
         },
         include: opportunityInclude,
+        });
+        if (locked.stage.terminalType !== 'WON') await synchronizeInventory(tx, id, getCurrentOrganizationId(user), user.userId, before);
+        return result;
       });
     } catch (error) {
       await this.quota.releaseReservation(reservation.reservationId);

@@ -48,6 +48,10 @@ export class PipelineConfigService {
     const terminalType = dto.terminalType === undefined ? current.terminalType : dto.terminalType;
     const isDefault = dto.isDefault ?? current.isDefault;
     this.validateTerminal(isTerminal, terminalType ?? 'NONE');
+    if (terminalType !== current.terminalType || (dto.releaseStockReservations !== undefined && dto.releaseStockReservations !== current.releaseStockReservations)) {
+      const used = await this.prisma.opportunity.count({ where: { stageId: id } });
+      if (used) throw new ConflictException('برای تغییر قواعد انبار، ابتدا فرصت‌های این مرحله را از مسیر تغییر وضعیت به مرحله دیگری منتقل کنید.');
+    }
     if (isDefault && (!isActive || isTerminal)) throw new BadRequestException('Default stage must be active and non-terminal');
     if (current.isActive && !current.isTerminal && (!isActive || isTerminal)) await this.assertAnotherActiveNonTerminal(id);
     if (dto.isActive === false) {
@@ -74,6 +78,9 @@ export class PipelineConfigService {
       if (!replacement.isActive) throw new BadRequestException('Replacement stage must be active');
     }
     if (activeOpportunities.length && !replacement) throw new ConflictException(`Stage is used by ${activeOpportunities.length} active opportunities; replacementStageId is required`);
+    if (activeOpportunities.length && replacement && (current.terminalType !== replacement.terminalType || current.releaseStockReservations !== replacement.releaseStockReservations)) {
+      throw new ConflictException('قواعد انبار مرحله جایگزین متفاوت است؛ فرصت‌ها را ابتدا به‌صورت جداگانه با تأیید موجودی منتقل کنید.');
+    }
     if (current.isDefault && replacement?.isTerminal) throw new BadRequestException('Default replacement must be non-terminal');
     if (current.isActive && !current.isTerminal) await this.assertAnotherActiveNonTerminal(id);
     await this.prisma.$transaction(async (tx) => {

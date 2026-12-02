@@ -3,6 +3,7 @@ import { IsBoolean, IsHexColor, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, M
 export const TERMINAL_TYPES = ['WON', 'LOST', 'ON_HOLD', 'NONE'] as const;
 
 export class UpdateStageConfigDto {
+  @IsOptional() @IsBoolean() releaseStockReservations?: boolean;
   @IsOptional() @IsString() @IsNotEmpty() label?: string;
   @IsOptional() @IsString() description?: string | null;
   @IsOptional() @IsInt() @Min(1) maxDurationDays?: number | null;

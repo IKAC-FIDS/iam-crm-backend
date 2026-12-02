@@ -1,9 +1,13 @@
-import { IsNumber, IsOptional, IsString, IsUUID, Min } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Min } from "class-validator";
 import { Type } from "class-transformer";
 import { SalesChannel } from "@prisma/client";
 import { IsEnum } from "class-validator";
 
 export class CreateOpportunityLineItemDto {
+  @IsOptional() @IsUUID()
+  inventoryRequestId?: string;
+  @IsOptional() @IsBoolean()
+  reserveStock?: boolean;
   @IsOptional()
   @IsUUID()
   productId?: string | null;

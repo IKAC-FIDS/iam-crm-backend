@@ -2184,6 +2184,10 @@ model CurrencyExchangeRate {
 }
 
 model OpportunityLineItem {
+  inventoryRequestId String? @unique
+  reserveStock Boolean @default(false)
+  stockDeducted Decimal @default(0) @db.Decimal(18, 2)
+  stockDelivered Boolean @default(false)
   id            String      @id @default(uuid())
   opportunityId String
   opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
@@ -2917,6 +2921,7 @@ model PipelineStageHistory {
 }
 
 model PipelineStage {
+  releaseStockReservations Boolean @default(false)
   id              String   @id @default(uuid())
   code            String   @unique
   label           String
@@ -2958,6 +2963,29 @@ model PipelineStageTransition {
   @@index([toStageId])
   @@index([role])
   @@map("pipeline_stage_transitions")
+}
+
+model InventoryBalance {
+  id String @id @default(uuid())
+  organizationId String
+  productId String
+  available Decimal @default(0) @db.Decimal(18, 2)
+  updatedAt DateTime @updatedAt
+  @@unique([organizationId, productId])
+  @@map("inventory_balances")
+}
+
+model InventoryMovement {
+  id String @id @default(uuid())
+  organizationId String
+  productId String
+  opportunityId String?
+  actorId String
+  delta Decimal @db.Decimal(18, 2)
+  reason String
+  createdAt DateTime @default(now())
+  @@index([organizationId, productId, createdAt])
+  @@map("inventory_movements")
 }
 
 // ============================================================
