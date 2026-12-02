@@ -648,6 +648,7 @@ model User {
   engagementUpdatedCompanies Company[]                 @relation("CompanyEngagementUpdatedBy")
   portalEnabledCompanies     Company[]                 @relation("CompanyPortalEnabledBy")
   companyPreferences         CompanyUserPreference[]
+  taskPreferences            TaskUserPreference[]
   ownedOpportunities         Opportunity[]             @relation("OpportunityOwner")
   archivedOpportunities      Opportunity[]             @relation("OpportunityArchivedBy")
   opportunityStageChanges    OpportunityStageHistory[]
@@ -813,6 +814,7 @@ model Organization {
   teams                              Team[]
   companies                          Company[]
   companyUserPreferences             CompanyUserPreference[]
+  taskUserPreferences                TaskUserPreference[]
   opportunities                      Opportunity[]
   tasks                              Task[]
   personalTodos                      PersonalTodo[]
@@ -2351,6 +2353,7 @@ model Task {
   timesheetEntries     TimesheetEntry[]
   personalTodos        PersonalTodo[]
   customerRequestLinks CustomerRequestCrmLink[]
+  userPreferences      TaskUserPreference[]
 
   @@unique([id, organizationId])
   @@index([status])
@@ -2378,6 +2381,23 @@ model Task {
   @@index([organizationId])
   @@index([organizationId, assignedToId, status, dueAt])
   @@map("tasks")
+}
+
+model TaskUserPreference {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId         String
+  task           Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  isPinned       Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, userId, taskId])
+  @@index([organizationId, userId, isPinned])
+  @@map("task_user_preferences")
 }
 
 model PersonalTodo {

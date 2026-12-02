@@ -23,6 +23,7 @@ import { CreateTaskDto } from './dto/create-task.dto';
 import { FindTasksDto } from './dto/find-tasks.dto';
 import { RescheduleTaskDto } from './dto/reschedule-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
+import { UpdateTaskPinDto } from './dto/update-task-pin.dto';
 import { ReassignTaskDto } from './dto/reassign-task.dto';
 import { CreateSubtaskDto } from './dto/create-subtask.dto';
 import { FindTaskEntityOptionsDto, FindTaskOptionsDto } from './dto/find-task-options.dto';
@@ -65,6 +66,16 @@ export class TasksController {
   @Permissions('task:view')
   findOne(@Param('id') id: string, @CurrentUser() user: CurrentUserPayload) {
     return this.service.findOne(id, user);
+  }
+
+  @Patch(':id/pin')
+  @Permissions('task:view')
+  setPinned(
+    @Param('id') id: string,
+    @Body() dto: UpdateTaskPinDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.service.setPinned(id, dto, user);
   }
 
   @Patch(':id')

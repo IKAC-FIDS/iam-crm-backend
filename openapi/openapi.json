@@ -7472,6 +7472,17 @@
           "response"
         ],
         "type": "object"
+      },
+      "UpdateTaskPinDto": {
+        "properties": {
+          "isPinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isPinned"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -89207,6 +89218,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ownershipScope",
             "required": false,
             "schema": {
@@ -89487,6 +89518,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsActivitiesByUserGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "ownershipScope",
@@ -89771,6 +89822,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ownershipScope",
             "required": false,
             "schema": {
@@ -90053,6 +90124,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ownershipScope",
             "required": false,
             "schema": {
@@ -90333,6 +90424,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsDataQualityGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "entityTypes",
@@ -90656,6 +90767,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ruleKey",
             "required": true,
             "schema": {
@@ -90944,6 +91075,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsExchangeRatesImpactGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "productIds",
@@ -91594,6 +91745,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "productIds",
             "required": false,
             "schema": {
@@ -91906,6 +92077,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "productIds",
             "required": false,
             "schema": {
@@ -92211,11 +92402,225 @@
         ]
       }
     },
+    "/api/reports/monthly-performance": {
+      "get": {
+        "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
+        "operationId": "reportsMonthlyPerformanceGet",
+        "parameters": [
+          {
+            "description": "Persian calendar year; defaults to current organization month",
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "teamId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional caller correlation ID; a generated value is used when omitted.",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": true,
+                          "description": "Explicit public response payload; never a published Prisma model.",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Successful response",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request or validation failure",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required or invalid",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Permission, Tenant lifecycle, or feature entitlement denied",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate or quota limit exceeded; quota failures use code QUOTA_EXCEEDED",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal server error",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/reports/opportunities/aging": {
       "get": {
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsOpportunitiesAgingGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "productIds",
@@ -92530,6 +92935,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "productIds",
             "required": false,
             "schema": {
@@ -92840,6 +93265,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsPeriodComparisonGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "comparisonMode",
@@ -93154,6 +93599,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ownershipScope",
             "required": false,
             "schema": {
@@ -93436,6 +93901,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ownershipScope",
             "required": false,
             "schema": {
@@ -93716,6 +94201,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsProductsPerformanceGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "productIds",
@@ -94030,6 +94535,26 @@
         "parameters": [
           {
             "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "ownershipScope",
             "required": false,
             "schema": {
@@ -94310,6 +94835,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsTasksPerformanceGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "productIds",
@@ -94622,6 +95167,26 @@
         "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
         "operationId": "reportsUserPerformanceGet",
         "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "maximum": 1600,
+              "minimum": 1300,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
           {
             "in": "query",
             "name": "ownershipScope",
@@ -96348,6 +96913,22 @@
                 "asc",
                 "desc"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pinnedOnly",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "excludePinned",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -116961,6 +117542,188 @@
         ],
         "tags": [
           "Version"
+        ]
+      }
+    },
+    "/api/tasks/{id}/pin": {
+      "patch": {
+        "description": "Tenant-scoped operations derive Organization from trusted TenantContext; clients cannot override it.",
+        "operationId": "tasksPinPatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional caller correlation ID; a generated value is used when omitted.",
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskPinDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": true,
+                          "description": "Explicit public response payload; never a published Prisma model.",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Successful response",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request or validation failure",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required or invalid",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Permission, Tenant lifecycle, or feature entitlement denied",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate or quota limit exceeded; quota failures use code QUOTA_EXCEEDED",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal server error",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "Tasks"
         ]
       }
     }
