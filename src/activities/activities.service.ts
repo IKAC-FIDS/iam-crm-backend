@@ -32,7 +32,7 @@ const activityCenterSelect = {
   completedAt: true,
   createdAt: true,
   person: { select: { id: true, fullName: true } },
-  opportunity: { select: { id: true, title: true } },
+  opportunity: { select: { id: true, title: true, owner: { select: { id: true, fullName: true, team: true, avatarObjectKey: true } } } },
   company: {
     select: {
       id: true,
