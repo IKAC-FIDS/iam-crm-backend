@@ -6,6 +6,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { CustomerAccessService } from '../customer-access/customer-access.service';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { CurrentUserPayload } from '../common/decorators/current-user.decorator';
 import { EmailDispatchStatus, InvitationMetadataDto, InvitationStatus, IssuedInvitationDto } from './dto/invitation-response.dto';
 
 const invitationSelect = { id: true, normalizedEmail: true, role: true, expiresAt: true, createdAt: true,
@@ -161,6 +162,25 @@ export class CustomerUsersService {
       if (input.status && input.status !== CustomerMembershipStatus.ACTIVE) await tx.refreshSession.updateMany({ where: { activeCustomerMembershipId: membership.id, revokedAt: null }, data: { revokedAt: now, revokedReason: `CUSTOMER_MEMBERSHIP_${input.status}` } });
       await this.audit.record({ actorId, organizationId, entityType: 'customer-membership', entityId: membership.id, action: 'customer.membership_updated', before: { role: membership.role, status: membership.status }, after: input }, tx);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return this.overview(companyId, organizationId);
+  }
+
+  async adminRevokeMembership(companyId: string, organizationId: string, membershipId: string, reason: string, actor: CurrentUserPayload) {
+    if (actor.role !== 'ADMIN') throw new ForbiddenException('فقط ادمین داخلی سامانه مجاز به حذف عضویت با ثبت دلیل است');
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (trimmedReason.length < 10 || trimmedReason.length > 1000) throw new BadRequestException('دلیل حذف عضویت باید بین ۱۰ تا ۱۰۰۰ کاراکتر باشد');
+    await this.access.assertCompany(companyId, organizationId);
+    await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id"=${companyId} AND "organizationId"=${organizationId} FOR NO KEY UPDATE`;
+      const membership = await tx.customerCompanyMembership.findFirst({ where: { id: membershipId, companyId, organizationId }, include: { user: { select: { normalizedEmail: true, email: true } } } });
+      if (!membership) throw new NotFoundException('عضو پرتال یافت نشد');
+      if (membership.status === CustomerMembershipStatus.REVOKED) throw new ConflictException('عضویت این کاربر قبلاً لغو شده است');
+      const now = new Date();
+      await tx.customerCompanyMembership.update({ where: { id: membership.id }, data: { status: CustomerMembershipStatus.REVOKED, revokedAt: now, suspendedAt: null } });
+      await tx.refreshSession.updateMany({ where: { activeCustomerMembershipId: membership.id, revokedAt: null }, data: { revokedAt: now, revokedReason: 'ADMIN_CUSTOMER_MEMBERSHIP_REVOKED' } });
+      const invitations = await tx.customerInvitation.updateMany({ where: { companyId, organizationId, normalizedEmail: membership.user.normalizedEmail ?? this.normalize(membership.user.email), acceptedAt: null, revokedAt: null, replacedByInvitationId: null }, data: { revokedAt: now } });
+      await this.audit.record({ actorId: actor.userId, organizationId, entityType: 'customer-membership', entityId: membership.id, action: 'customer.membership_admin_revoked', before: { role: membership.role, status: membership.status }, after: { role: membership.role, status: CustomerMembershipStatus.REVOKED }, metadata: { companyId, userId: membership.userId, reason: trimmedReason, revokedInvitationCount: invitations.count } }, tx);
+    });
     return this.overview(companyId, organizationId);
   }
 

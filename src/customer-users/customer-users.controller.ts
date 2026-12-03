@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Header, Param, Patch, Post, UseGuards } 
 import { ApiResponse } from '@nestjs/swagger';
 import { IssuedInvitationDto } from './dto/invitation-response.dto';
 import { PortalRecoveryService } from '../portal-auth/portal-recovery.service';
+import { GeneratePortalRecoveryLinkDto, PortalRecoveryLinkDto } from '../portal-auth/dto/portal-recovery-link.dto';
 import { CustomerRole } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, CurrentUserPayload } from '../common/decorators/current-user.decorator';
@@ -15,7 +16,7 @@ import type { PortalPrincipal } from '../customer-access/portal-principal';
 import { PortalRoles } from '../customer-access/portal-roles.decorator';
 import { PortalRolesGuard } from '../customer-access/portal-roles.guard';
 import { CustomerUsersService } from './customer-users.service';
-import { InviteCustomerDto, SetCompanyPortalEnabledDto, UpdateCustomerMembershipDto } from './dto/customer-user.dto';
+import { AdminRevokeCustomerMembershipDto, InviteCustomerDto, SetCompanyPortalEnabledDto, UpdateCustomerMembershipDto } from './dto/customer-user.dto';
 
 @Controller('companies/:companyId/portal-access')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -24,6 +25,10 @@ export class InternalCustomerUsersController {
   @Post('memberships/:membershipId/password-recovery') @Permissions('company-customer-user:manage')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   recover(@Param('companyId') companyId: string, @Param('membershipId') membershipId: string, @CurrentUser() user: CurrentUserPayload) { return this.recovery.send(companyId, getCurrentOrganizationId(user), membershipId, user.userId); }
+  @Post('memberships/:membershipId/password-recovery/generate-link') @Permissions('company-customer-user:manage')
+  @Header('Cache-Control', 'no-store') @ApiResponse({ status: 201, type: PortalRecoveryLinkDto })
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  generateRecoveryLink(@Param('companyId') companyId: string, @Param('membershipId') membershipId: string, @Body() dto: GeneratePortalRecoveryLinkDto, @CurrentUser() user: CurrentUserPayload): Promise<PortalRecoveryLinkDto> { return this.recovery.generateLink(companyId, getCurrentOrganizationId(user), membershipId, dto.reason, user); }
   @Get() @Permissions('company-customer-user:view')
   overview(@Param('companyId') companyId: string, @CurrentUser() user: CurrentUserPayload) { return this.service.overview(companyId, getCurrentOrganizationId(user)); }
   @Patch() @Permissions('company-customer-user:manage')
@@ -44,6 +49,9 @@ export class InternalCustomerUsersController {
   revokeInvite(@Param('companyId') companyId: string, @Param('invitationId') invitationId: string, @CurrentUser() user: CurrentUserPayload) { return this.service.revokeInvitation(companyId, getCurrentOrganizationId(user), invitationId, user.userId); }
   @Patch('memberships/:membershipId') @Permissions('company-customer-user:manage')
   update(@Param('companyId') companyId: string, @Param('membershipId') membershipId: string, @Body() dto: UpdateCustomerMembershipDto, @CurrentUser() user: CurrentUserPayload) { return this.service.updateMembership(companyId, getCurrentOrganizationId(user), membershipId, dto, user.userId); }
+  @Post('memberships/:membershipId/admin-revoke') @Permissions('company-customer-user:manage')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  adminRevoke(@Param('companyId') companyId: string, @Param('membershipId') membershipId: string, @Body() dto: AdminRevokeCustomerMembershipDto, @CurrentUser() user: CurrentUserPayload) { return this.service.adminRevokeMembership(companyId, getCurrentOrganizationId(user), membershipId, dto.reason, user); }
 }
 
 @Controller('portal/company')

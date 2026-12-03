@@ -185,4 +185,24 @@ describe('customer portal security boundary', () => {
     const service = new CustomerUsersService(prisma, {} as any, {} as any, {} as any, {} as any);
     await expect(service.updateMembership('c1', 'o1', 'm1', { role: CustomerRole.CUSTOMER_USER }, 'actor')).rejects.toBeInstanceOf(ConflictException);
   });
+
+  it('allows an internal administrator override with a required audited reason', async () => {
+    const membership = { id: 'm1', companyId: 'c1', organizationId: 'o1', userId: 'u1', role: CustomerRole.CUSTOMER_ADMIN, status: CustomerMembershipStatus.ACTIVE, user: { normalizedEmail: 'customer@example.com', email: 'customer@example.com' } };
+    const tx = { $queryRaw: jest.fn(), customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue(membership), update: jest.fn() }, refreshSession: { updateMany: jest.fn() }, customerInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+    const prisma = { $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)) };
+    const audit = { record: jest.fn() };
+    const service = new CustomerUsersService(prisma as never, { assertCompany: jest.fn() } as never, audit as never, {} as never, {} as never);
+    jest.spyOn(service, 'overview').mockResolvedValue({} as never);
+    await service.adminRevokeMembership('c1', 'o1', 'm1', '  پایان همکاری مشتری  ', { userId: 'admin', email: 'admin@example.com', role: 'ADMIN' });
+    expect(tx.customerCompanyMembership.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'm1', companyId: 'c1', organizationId: 'o1' } }));
+    expect(tx.customerCompanyMembership.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'REVOKED' }) }));
+    expect(tx.refreshSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { activeCustomerMembershipId: 'm1', revokedAt: null } }));
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'admin', action: 'customer.membership_admin_revoked', metadata: expect.objectContaining({ reason: 'پایان همکاری مشتری' }) }), tx);
+  });
+
+  it('rejects override attempts without an internal ADMIN role or a meaningful reason', async () => {
+    const service = new CustomerUsersService({} as never, {} as never, {} as never, {} as never, {} as never);
+    await expect(service.adminRevokeMembership('c1', 'o1', 'm1', 'پایان همکاری مشتری', { userId: 'manager', email: 'm@example.com', role: 'MANAGER' })).rejects.toThrow('فقط ادمین داخلی');
+    await expect(service.adminRevokeMembership('c1', 'o1', 'm1', '   ', { userId: 'admin', email: 'a@example.com', role: 'ADMIN' })).rejects.toThrow('دلیل حذف عضویت');
+  });
 });

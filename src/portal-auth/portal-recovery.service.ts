@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { AuthSessionAudience, CustomerMembershipStatus, UserPrincipalType } from '@prisma/client';
@@ -7,6 +7,8 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { CurrentUserPayload } from '../common/decorators/current-user.decorator';
+import { PortalRecoveryLinkDto } from './dto/portal-recovery-link.dto';
 
 const audience = 'portal-password-recovery';
 const fingerprint = (hash: string) => createHash('sha256').update(hash).digest('hex');
@@ -17,15 +19,29 @@ export class PortalRecoveryService {
     private readonly email: EmailService, private readonly audit: AuditLogService) {}
 
   async send(companyId: string, organizationId: string, membershipId: string, actorId: string) {
+    const { membership, recoveryUrl } = await this.issueLink(companyId, organizationId, membershipId);
+    await this.email.send(organizationId, { to: membership.user.email, subject: 'بازیابی رمز عبور پرتال نشان', text: `برای تعیین رمز جدید حساب پرتال از پیوند زیر استفاده کنید:\n${recoveryUrl}\nاین پیوند تا ۳۰ دقیقه معتبر است و پس از تغییر رمز قابل استفاده نیست. اگر درخواست بازیابی نداشته‌اید، این پیام را نادیده بگیرید.` });
+    await this.audit.record({ actorId, organizationId, entityType: 'customer-membership', entityId: membershipId, action: 'customer.password_recovery_sent' });
+    return { success: true };
+  }
+
+  async generateLink(companyId: string, organizationId: string, membershipId: string, reason: string, actor: CurrentUserPayload): Promise<PortalRecoveryLinkDto> {
+    if (actor.role !== 'ADMIN') throw new ForbiddenException('فقط ادمین داخلی سامانه می‌تواند لینک بازیابی دستی دریافت کند');
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (trimmedReason.length < 10 || trimmedReason.length > 1000) throw new BadRequestException('دلیل بازیابی باید بین ۱۰ تا ۱۰۰۰ کاراکتر باشد');
+    const { membership, recoveryUrl, expiresAt } = await this.issueLink(companyId, organizationId, membershipId);
+    await this.audit.record({ actorId: actor.userId, organizationId, entityType: 'customer-membership', entityId: membershipId, action: 'customer.password_recovery_link_generated', metadata: { companyId, userId: membership.user.id, recipientFingerprint: fingerprint(membership.user.email.toLowerCase()), reason: trimmedReason, emailRequested: false } });
+    return { recoveryUrl, email: membership.user.email, expiresAt };
+  }
+
+  private async issueLink(companyId: string, organizationId: string, membershipId: string) {
     const membership = await this.prisma.customerCompanyMembership.findFirst({ where: { id: membershipId, companyId, organizationId }, include: { user: true, company: true } });
     if (!membership) throw new NotFoundException('عضو پرتال یافت نشد');
     const { user, company } = membership;
     if (membership.status !== CustomerMembershipStatus.ACTIVE || !user.isActive || user.principalType !== UserPrincipalType.CUSTOMER || !company.portalEnabled || company.archivedAt) throw new ConflictException('بازیابی رمز فقط برای عضو فعال یک پرتال فعال امکان‌پذیر است');
     const token = await this.jwt.signAsync({ sub: user.id, membershipId, companyId, organizationId, version: fingerprint(user.passwordHash) }, { audience, expiresIn: '30m' });
     const base = this.config.get<string>('FRONTEND_URL', 'http://localhost:5173').replace(/\/$/, '');
-    await this.email.send(organizationId, { to: user.email, subject: 'بازیابی رمز عبور پرتال نشان', text: `برای تعیین رمز جدید حساب پرتال از پیوند زیر استفاده کنید:\n${base}/portal/reset-password/${encodeURIComponent(token)}\nاین پیوند تا ۳۰ دقیقه معتبر است و پس از تغییر رمز قابل استفاده نیست. اگر درخواست بازیابی نداشته‌اید، این پیام را نادیده بگیرید.` });
-    await this.audit.record({ actorId, organizationId, entityType: 'customer-membership', entityId: membershipId, action: 'customer.password_recovery_sent' });
-    return { success: true };
+    return { membership, recoveryUrl: `${base}/portal/reset-password/${encodeURIComponent(token)}`, expiresAt: new Date(Date.now() + 30 * 60 * 1000) };
   }
 
   async reset(token: string, password: string) {

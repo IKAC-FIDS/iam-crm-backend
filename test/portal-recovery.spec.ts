@@ -15,6 +15,26 @@ function fixture() {
 }
 
 describe('portal password recovery', () => {
+  it('lets an internal ADMIN obtain a scoped recovery link without sending email', async () => {
+    const f = fixture();
+    const result = await f.service.generateLink('c', 'o', 'm', 'فراموشی رمز و نرسیدن ایمیل', { userId: 'admin', email: 'admin@example.com', role: 'ADMIN' });
+    expect(result.recoveryUrl).toBe('https://example.com/portal/reset-password/signed-token');
+    expect(f.email.send).not.toHaveBeenCalled();
+    expect(f.prisma.customerCompanyMembership.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'm', companyId: 'c', organizationId: 'o' } }));
+    expect(f.audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'admin', action: 'customer.password_recovery_link_generated', metadata: expect.objectContaining({ reason: 'فراموشی رمز و نرسیدن ایمیل', emailRequested: false }) }));
+    expect(JSON.stringify(f.audit.record.mock.calls)).not.toContain('signed-token');
+  });
+  it('rejects manual recovery by non-admins or without a meaningful reason', async () => {
+    const f = fixture();
+    await expect(f.service.generateLink('c', 'o', 'm', 'فراموشی رمز حساب', { userId: 'manager', email: 'm@example.com', role: 'MANAGER' })).rejects.toThrow('فقط ادمین داخلی');
+    await expect(f.service.generateLink('c', 'o', 'm', '  ', { userId: 'admin', email: 'a@example.com', role: 'ADMIN' })).rejects.toThrow('دلیل بازیابی');
+    expect(f.jwt.signAsync).not.toHaveBeenCalled();
+  });
+  it('does not issue manual recovery for a revoked membership', async () => {
+    const f = fixture(); f.member.status = 'REVOKED';
+    await expect(f.service.generateLink('c', 'o', 'm', 'فراموشی رمز حساب', { userId: 'admin', email: 'a@example.com', role: 'ADMIN' })).rejects.toBeInstanceOf(ConflictException);
+    expect(f.jwt.signAsync).not.toHaveBeenCalled();
+  });
   it('scopes manager requests and emails only the stored user address', async () => {
     const f = fixture();
     await f.service.send('c', 'o', 'm', 'admin');
