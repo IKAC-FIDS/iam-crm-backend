@@ -1,5 +1,6 @@
 import { CustomerRequestAvailabilityPolicy, CustomerRequestCrmTargetType, CustomerRequestPriority, CustomerRequestRoutingDestination, CustomerRequestStatus, CustomerRequestTriageStatus, Priority, TechnicalConfidentiality } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 
 export class RequestTypeListDto {
@@ -32,6 +33,7 @@ export class CreatePortalRequestDto {
   @IsOptional() @IsObject() answers?: Record<string, unknown>;
 }
 export class UpdateDraftDto {
+  @ApiProperty({ minimum: 1 }) @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
   @IsOptional() @IsString() @Length(1, 200) title?: string;
   @IsObject() answers!: Record<string, unknown>;
 }
@@ -63,6 +65,7 @@ export class PortalRequestListDto {
   @IsOptional() @IsString() submittedTo?: string;
 }
 export class UpdateRequestStatusDto {
+  @ApiPropertyOptional({ minimum: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) expectedRevision?: number;
   @IsEnum(CustomerRequestStatus) status!: CustomerRequestStatus;
   @IsOptional() @IsString() @Length(0, 2000) customerVisibleExplanation?: string;
   @IsOptional() @IsString() @Length(0, 2000) internalReason?: string;

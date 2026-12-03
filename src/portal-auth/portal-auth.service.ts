@@ -1,4 +1,5 @@
-import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ChangePortalPasswordDto } from './dto/portal-account.dto';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { AuthSessionAudience, CustomerMembershipStatus, Prisma, UserPrincipalType } from '@prisma/client';
@@ -38,7 +39,7 @@ export class PortalAuthService {
       return {
         requiresCompanySelection: true,
         selectionToken: await this.jwt.signAsync(
-          { sub: user.id, principalType: 'CUSTOMER', purpose: 'portal-company-selection' },
+          { sub: user.id, principalType: 'CUSTOMER', purpose: 'portal-company-selection', passwordVersion: createHash('sha256').update(user.passwordHash).digest('hex') },
           { audience: 'neshane-op-portal-selection', expiresIn: '5m' },
         ),
         companies: memberships.map(this.companyOption),
@@ -48,7 +49,7 @@ export class PortalAuthService {
   }
 
   async selectCompany(selectionToken: string, companyId: string, req?: Request) {
-    let payload: { sub: string; principalType: string; purpose: string };
+    let payload: { sub: string; principalType: string; purpose: string; passwordVersion?: string };
     try {
       payload = await this.jwt.verifyAsync(selectionToken, { audience: 'neshane-op-portal-selection' });
     } catch {
@@ -59,10 +60,8 @@ export class PortalAuthService {
     }
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
     if (!user || user.principalType !== UserPrincipalType.CUSTOMER || !user.isActive) throw new UnauthorizedException();
-    const membership = await this.prisma.customerCompanyMembership.findFirst({
-      where: { userId: user.id, companyId, status: CustomerMembershipStatus.ACTIVE, company: { portalEnabled: true, archivedAt: null } },
-      include: { company: true },
-    });
+    if (payload.passwordVersion !== createHash('sha256').update(user.passwordHash).digest('hex')) throw new UnauthorizedException('Portal credentials changed');
+    const membership = (await this.activeMemberships(user.id)).find(item => item.companyId === companyId);
     if (!membership) throw new ForbiddenException('شرکت انتخاب‌شده در دسترس نیست');
     return this.createSession(user, membership, req);
   }
@@ -75,20 +74,17 @@ export class PortalAuthService {
     const membership = await this.access.resolve(session.user.id, session.tenantContext.customerMembershipId);
     const context = this.context(membership);
     const rotated = await this.refreshTokens.rotateRefreshToken(token, req, context, AuthSessionAudience.PORTAL);
-    return { ...(await this.accessResponse(session.user, membership)), ...rotated };
+    return { ...(await this.accessResponse(session.user, membership, rotated.portalSessionId!)), ...rotated };
   }
 
   async switchCompany(principal: PortalPrincipal, companyId: string, token: string, req?: Request) {
     const session = await this.refreshTokens.getActiveSession(token, AuthSessionAudience.PORTAL);
-    if (session.user.id !== principal.userId) throw new UnauthorizedException();
-    const membership = await this.prisma.customerCompanyMembership.findFirst({
-      where: { userId: principal.userId, companyId, status: CustomerMembershipStatus.ACTIVE, company: { portalEnabled: true, archivedAt: null } },
-      include: { company: true },
-    });
+    if (session.user.id !== principal.userId || session.portalSessionId !== principal.sessionId || !session.tenantContext || !('portal' in session.tenantContext) || session.tenantContext.customerMembershipId !== principal.membershipId) throw new UnauthorizedException('Portal session context changed');
+    const membership = (await this.activeMemberships(principal.userId)).find(item => item.companyId === companyId);
     if (!membership) throw new ForbiddenException('شرکت انتخاب‌شده در دسترس نیست');
     const rotated = await this.refreshTokens.rotateRefreshToken(token, req, this.context(membership), AuthSessionAudience.PORTAL);
     await this.audit.record({ actorId: principal.userId, organizationId: membership.organizationId, entityType: 'customer-membership', entityId: membership.id, action: 'portal.company_switched', metadata: { previousMembershipId: principal.membershipId } });
-    return { ...(await this.accessResponse(session.user, membership)), ...rotated };
+    return { ...(await this.accessResponse(session.user, membership, rotated.portalSessionId!)), ...rotated };
   }
 
   async companies(userId: string) {
@@ -103,6 +99,7 @@ export class PortalAuthService {
     }
     let user = await this.prisma.user.findUnique({ where: { normalizedEmail: invitation.normalizedEmail } });
     if (user?.principalType === UserPrincipalType.INTERNAL) throw new ConflictException('این ایمیل متعلق به کاربر داخلی سامانه است');
+    if (user && !user.isActive) throw new ForbiddenException('حساب کاربری غیرفعال است؛ برای فعال‌سازی با ادمین سامانه تماس بگیرید');
     if (user && !(await bcrypt.compare(dto.password, user.passwordHash))) throw new UnauthorizedException('تأیید هویت ناموفق بود');
     const passwordHash = user ? user.passwordHash : await bcrypt.hash(dto.password, 12);
     const now = new Date();
@@ -124,14 +121,39 @@ export class PortalAuthService {
         update: { role: invitation.role, status: CustomerMembershipStatus.ACTIVE, activatedAt: now, suspendedAt: null, revokedAt: null },
         include: { company: true },
       });
+      await this.access.resolve(user!.id, membership.id, tx);
       return membership;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     await this.audit.record({ actorId: user!.id, organizationId: result.organizationId, entityType: 'customer-invitation', entityId: invitation.id, action: 'customer.invitation_accepted', metadata: { companyId: invitation.companyId, recipientFingerprint: createHash('sha256').update(invitation.normalizedEmail).digest('hex') } });
     return this.createSession(user!, result, req);
   }
 
-  async logout(token?: string) { if (token) await this.refreshTokens.revokeByToken(token, 'PORTAL_LOGOUT'); }
+  async logout(token?: string) { if (token) await this.refreshTokens.logoutPortalToken(token); }
   async logoutAll(userId: string) { return { revokedCount: await this.refreshTokens.revokeAllUserSessionsByAudience(userId, AuthSessionAudience.PORTAL, 'PORTAL_LOGOUT_ALL') }; }
+
+  async account(p: PortalPrincipal) {
+    const membership = await this.access.resolve(p.userId, p.membershipId);
+    return { user: membership.user, activeCompany: this.companyOption(membership), sessionId: p.sessionId! };
+  }
+  portalSessions(p: PortalPrincipal) { return this.refreshTokens.listPortalSessions(p.userId, p.sessionId!); }
+  async revokePortalSession(p: PortalPrincipal, sessionId: string) {
+    await this.refreshTokens.revokePortalFamily(p.userId, sessionId, 'PORTAL_SESSION_REVOKED');
+    await this.audit.record({ actorId: p.userId, organizationId: p.organizationId, entityType: 'portal-session', entityId: sessionId, action: 'portal.session_revoked' });
+    return { revokedCurrentSession: sessionId === p.sessionId };
+  }
+  async changePortalPassword(p: PortalPrincipal, dto: ChangePortalPasswordDto) {
+    if (Buffer.byteLength(dto.newPassword, 'utf8') > 72) throw new BadRequestException('رمز عبور باید حداکثر ۷۲ بایت باشد');
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id"=${p.userId} FOR UPDATE`;
+      await this.access.resolve(p.userId, p.membershipId, tx);
+      const user = await tx.user.findUniqueOrThrow({ where: { id: p.userId } });
+      if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) throw new BadRequestException('رمز عبور فعلی نادرست است');
+      await tx.user.update({ where: { id: p.userId }, data: { passwordHash } });
+      await tx.refreshSession.updateMany({ where: { userId: p.userId, audience: AuthSessionAudience.PORTAL, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'PORTAL_PASSWORD_CHANGE' } });
+      await this.audit.record({ actorId: p.userId, organizationId: p.organizationId, entityType: 'user', entityId: p.userId, action: 'portal.password_changed' }, tx);
+    });
+  }
 
   publicResponse<T extends { refreshToken?: string }>(value: T) {
     const { refreshToken: _token, ...safe } = value;
@@ -139,15 +161,17 @@ export class PortalAuthService {
   }
 
   private async createSession(user: any, membership: any, req?: Request) {
+    membership = await this.access.resolve(user.id, membership.id);
     const context = this.context(membership);
-    const session = await this.refreshTokens.createSession(user.id, req, undefined, context, AuthSessionAudience.PORTAL);
+    const session = await this.refreshTokens.createSession(user.id, req, undefined, context, AuthSessionAudience.PORTAL, user.passwordHash);
     await this.prisma.customerCompanyMembership.update({ where: { id: membership.id }, data: { lastAccessAt: new Date() } });
-    return { ...(await this.accessResponse(user, membership)), ...session };
+    return { ...(await this.accessResponse(user, membership, session.portalSessionId!)), ...session };
   }
 
-  private async accessResponse(user: any, membership: any) {
+  private async accessResponse(user: any, membership: any, sessionId: string) {
     return {
-      accessToken: await this.jwt.signAsync({ sub: user.id, email: user.email, principalType: 'CUSTOMER', customerMembershipId: membership.id, passwordVersion: createHash('sha256').update(user.passwordHash).digest('hex') }, { audience: 'neshane-op-portal', expiresIn: this.config.get<string>('JWT_EXPIRES_IN', '15m') }),
+      accessToken: await this.jwt.signAsync({ sub: user.id, sid: sessionId, role: membership.role, email: user.email, principalType: 'CUSTOMER', customerMembershipId: membership.id, passwordVersion: createHash('sha256').update(user.passwordHash).digest('hex') }, { audience: 'neshane-op-portal', expiresIn: this.config.get<string>('JWT_EXPIRES_IN', '15m') }),
+      portalSessionId: sessionId,
       accessTokenExpiresIn: this.config.get<string>('JWT_EXPIRES_IN', '15m'),
       user: { id: user.id, fullName: user.fullName, email: user.email, principalType: 'CUSTOMER' as const },
       activeCompany: this.companyOption(membership),
@@ -159,11 +183,11 @@ export class PortalAuthService {
   }
 
   private activeMemberships(userId: string) {
-    return this.prisma.customerCompanyMembership.findMany({ where: { userId, status: CustomerMembershipStatus.ACTIVE, company: { portalEnabled: true, archivedAt: null } }, include: { company: true }, orderBy: { company: { legalName: 'asc' } } });
+    return this.access.eligibleMemberships(userId);
   }
 
   private companyOption(membership: any) {
-    return { membershipId: membership.id, companyId: membership.companyId, legalName: membership.company.legalName, brandName: membership.company.brandName, role: membership.role };
+    return { membershipId: membership.id, organizationId: membership.organizationId, companyId: membership.companyId, legalName: membership.company.legalName, brandName: membership.company.brandName, role: membership.role };
   }
   private normalize(email: string) { return email.trim().toLowerCase(); }
 }

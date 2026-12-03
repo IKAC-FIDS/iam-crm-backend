@@ -51,6 +51,7 @@ export class PortalRecoveryService {
     if (![payload.sub, payload.membershipId, payload.companyId, payload.organizationId, payload.version].every(value => typeof value === 'string' && value.length > 0)) throw new UnauthorizedException('لینک بازیابی نامعتبر است');
     const hash = await bcrypt.hash(password, 12);
     await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id"=${payload.sub} FOR UPDATE`;
       const membership = await tx.customerCompanyMembership.findFirst({ where: { id: payload.membershipId, userId: payload.sub, companyId: payload.companyId, organizationId: payload.organizationId, status: CustomerMembershipStatus.ACTIVE, company: { portalEnabled: true, archivedAt: null } }, include: { user: true } });
       const user = membership?.user;
       if (!user || !user.isActive || user.principalType !== UserPrincipalType.CUSTOMER || fingerprint(user.passwordHash) !== payload.version) throw new UnauthorizedException('لینک بازیابی نامعتبر، استفاده‌شده یا دسترسی حساب غیرفعال است');

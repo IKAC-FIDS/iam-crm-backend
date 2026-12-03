@@ -5,7 +5,7 @@ import { PortalRecoveryService } from '../src/portal-auth/portal-recovery.servic
 function fixture() {
   const member = { id: 'm', companyId: 'c', organizationId: 'o', status: 'ACTIVE', user: { id: 'u', email: 'customer@example.com', passwordHash: 'old-password-hash', isActive: true, principalType: 'CUSTOMER' }, company: { portalEnabled: true, archivedAt: null } };
   const payload = { sub: 'u', membershipId: 'm', companyId: 'c', organizationId: 'o', version: createHash('sha256').update(member.user.passwordHash).digest('hex') };
-  const tx = { customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue(member) }, user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) } };
+  const tx = { $queryRaw: jest.fn().mockResolvedValue([]), customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue(member) }, user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) } };
   const prisma = { customerCompanyMembership: tx.customerCompanyMembership, $transaction: jest.fn(async fn => fn(tx)) };
   const jwt = { signAsync: jest.fn().mockResolvedValue('signed-token'), verifyAsync: jest.fn().mockResolvedValue(payload) };
   const email = { send: jest.fn().mockResolvedValue(undefined) };

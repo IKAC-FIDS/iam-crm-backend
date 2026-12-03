@@ -21,7 +21,10 @@ export class PortalAuthController {
 
   @Post('login') @HttpCode(200) @Throttle({ default: { limit: 5, ttl: 60000 } })
   async login(@Body() dto: PortalLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return this.respond(await this.service.login(dto, req), res);
+    const result = await this.service.login(dto, req);
+    await this.service.logout(getPortalRefreshToken(req));
+    clearPortalRefreshToken(res);
+    return this.respond(result, res);
   }
 
   @Post('select-company') @HttpCode(200) @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -51,7 +54,9 @@ export class PortalAuthController {
 
   @Post('accept-invitation') @HttpCode(200) @Throttle({ default: { limit: 5, ttl: 60000 } })
   async accept(@Body() dto: AcceptCustomerInvitationDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return this.respond(await this.service.acceptInvitation(dto, req), res);
+    const result = await this.service.acceptInvitation(dto, req);
+    await this.service.logout(getPortalRefreshToken(req));
+    return this.respond(result, res);
   }
 
   @Post('logout') @HttpCode(200)

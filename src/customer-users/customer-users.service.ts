@@ -49,6 +49,8 @@ export class CustomerUsersService {
     await this.prisma.$transaction(async (tx) => {
       await tx.company.update({ where: { id: companyId }, data: { portalEnabled: enabled, portalEnabledAt: enabled ? new Date() : null, portalEnabledById: actorId } });
       if (!enabled) {
+        const users = await tx.customerCompanyMembership.findMany({ where: { companyId, organizationId }, select: { userId: true }, orderBy: { userId: 'asc' } });
+        for (const { userId } of users) await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id"=${userId} FOR UPDATE`;
         const ids = (await tx.customerCompanyMembership.findMany({ where: { companyId, organizationId }, select: { id: true } })).map(x => x.id);
         if (ids.length) await tx.refreshSession.updateMany({ where: { activeCustomerMembershipId: { in: ids }, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'COMPANY_PORTAL_DISABLED' } });
       }
@@ -155,6 +157,7 @@ export class CustomerUsersService {
     if (!membership) throw new NotFoundException('Membership not found');
     if (customerActor && input.status === CustomerMembershipStatus.REVOKED && membership.userId === actorId) throw new ForbiddenException('نمی‌توانید دسترسی خود را لغو کنید');
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id"=${membership.userId} FOR UPDATE`;
       const removesAdmin = membership.role === CustomerRole.CUSTOMER_ADMIN && membership.status === CustomerMembershipStatus.ACTIVE && (input.role === CustomerRole.CUSTOMER_USER || (input.status && input.status !== CustomerMembershipStatus.ACTIVE));
       if (removesAdmin) await this.assertAnotherAdmin(tx, companyId, membership.id);
       const now = new Date();
@@ -174,6 +177,7 @@ export class CustomerUsersService {
       await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id"=${companyId} AND "organizationId"=${organizationId} FOR NO KEY UPDATE`;
       const membership = await tx.customerCompanyMembership.findFirst({ where: { id: membershipId, companyId, organizationId }, include: { user: { select: { normalizedEmail: true, email: true } } } });
       if (!membership) throw new NotFoundException('عضو پرتال یافت نشد');
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id"=${membership.userId} FOR UPDATE`;
       if (membership.status === CustomerMembershipStatus.REVOKED) throw new ConflictException('عضویت این کاربر قبلاً لغو شده است');
       const now = new Date();
       await tx.customerCompanyMembership.update({ where: { id: membership.id }, data: { status: CustomerMembershipStatus.REVOKED, revokedAt: now, suspendedAt: null } });

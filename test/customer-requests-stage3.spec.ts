@@ -47,6 +47,18 @@ describe('Stage 3 company-scoped authorization', () => {
   function service(overrides: Record<string, unknown> = {}) { const prisma: any = { customerRequestType: { findMany: jest.fn().mockResolvedValue([]) }, customerRequest: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), findFirst: jest.fn().mockResolvedValue(null) }, customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue(null) }, ...overrides }; return { prisma, value: new CustomerRequestsService(prisma, { record: jest.fn() } as any, {} as any) }; }
   it('scopes catalog by tenant, active company availability, enabled state and publication', async () => { const { value, prisma } = service(); await value.portalCatalog(principal); expect(prisma.customerRequestType.findMany.mock.calls[0][0].where).toMatchObject({ organizationId: 'o1', isEnabled: true, retiredAt: null, currentPublishedVersionId: { not: null } }); expect(JSON.stringify(prisma.customerRequestType.findMany.mock.calls[0][0].where)).toContain('c1'); });
   it('scopes customer-user lists to owned or actively shared requests', async () => { const { value, prisma } = service(); await value.listPortal({}, principal); const where = prisma.customerRequest.findMany.mock.calls[0][0].where; expect(where.organizationId).toBe('o1'); expect(where.companyId).toBe('c1'); expect(JSON.stringify(where)).toContain('m1'); expect(JSON.stringify(where)).toContain('revokedAt'); });
+  it('keeps ordinary customer authorization when search and filters are combined', async () => {
+    const { value, prisma } = service();
+    await value.listPortal({ search: 'private', status: 'SUBMITTED', requestTypeId: 'type-1', page: 2, limit: 10 }, principal);
+    const where = prisma.customerRequest.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ organizationId: 'o1', companyId: 'c1', status: 'SUBMITTED', requestTypeId: 'type-1', AND: [
+      { OR: [{ creatorMembershipId: 'm1' }, { shares: { some: { membershipId: 'm1', revokedAt: null } } }] },
+      { OR: [{ trackingNumber: { contains: 'private', mode: 'insensitive' } }, { title: { contains: 'private', mode: 'insensitive' } }] },
+    ] });
+    expect(where.OR).toBeUndefined();
+    expect(prisma.customerRequest.count.mock.calls[0][0].where).toBe(where);
+    expect(prisma.customerRequest.findMany.mock.calls[0][0]).toMatchObject({ skip: 10, take: 10 });
+  });
   it('gives customer admins company-wide list visibility', async () => { const { value, prisma } = service(); await value.listPortal({}, { ...principal, role: CustomerRole.CUSTOMER_ADMIN }); const where = prisma.customerRequest.findMany.mock.calls[0][0].where; expect(where.OR).toBeUndefined(); });
   it('returns not found instead of disclosing cross-company IDs', async () => { const { value } = service(); await expect(value.portalDetail('foreign-id', principal)).rejects.toBeInstanceOf(NotFoundException); });
   it('allows only customer admins to manage sharing', async () => { const { value } = service(); await expect(value.listShares('r1', principal)).rejects.toBeInstanceOf(ForbiddenException); });

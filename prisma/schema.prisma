@@ -1187,6 +1187,7 @@ model SsoLoginTicket {
 }
 
 model RefreshSession {
+  portalSessionId String?
   id String @id @default(uuid())
 
   userId String
@@ -1213,6 +1214,7 @@ model RefreshSession {
   @@index([userId, revokedAt, expiresAt])
   @@index([userId, audience, revokedAt, expiresAt])
   @@index([activeCustomerMembershipId])
+  @@index([userId, audience, portalSessionId, revokedAt])
   @@map("refresh_sessions")
 }
 

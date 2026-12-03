@@ -5,11 +5,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthSessionAudience, Prisma, User } from '@prisma/client';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import { resolvePortalMembership } from '../customer-access/customer-access.service';
 import type { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreatedRefreshSession {
+  portalSessionId?: string | null;
   refreshToken: string;
   refreshTokenMaxAgeMs: number;
   refreshTokenExpiresAt: Date;
@@ -40,6 +42,7 @@ export interface PortalRefreshContext {
 export type RefreshSessionContext = RefreshTenantContext | PlatformRefreshContext | PortalRefreshContext;
 
 export interface ActiveRefreshSession {
+  portalSessionId?: string | null;
   user: User;
   refreshSessionId: string;
   tenantContext: RefreshSessionContext | null;
@@ -75,9 +78,11 @@ export class RefreshTokenService {
       where: { refreshTokenHash: this.hashRefreshToken(refreshToken) },
       include: { user: true },
     });
+    if (expectedAudience && session?.audience !== expectedAudience) throw new UnauthorizedException('Invalid refresh token audience');
     // The precheck must not bypass replay detection used by rotation.
     if (session?.revokedAt && session.revokedReason === 'ROTATED') {
-      await this.revokeActiveSessionsForUser(session.userId, 'REUSE_DETECTED');
+      if (session.audience === AuthSessionAudience.PORTAL) await this.revokePortalFamily(session.userId, session.portalSessionId, 'REUSE_DETECTED');
+      else await this.revokeActiveSessionsForUser(session.userId, 'REUSE_DETECTED');
     }
     if (
       !session ||
@@ -93,6 +98,7 @@ export class RefreshTokenService {
       refreshSessionId: session.id,
       tenantContext: this.parseTenantContext(refreshToken),
       audience: session.audience,
+      portalSessionId: session.portalSessionId,
     };
   }
 
@@ -102,8 +108,16 @@ export class RefreshTokenService {
     tx?: Prisma.TransactionClient,
     tenantContext?: RefreshSessionContext | null,
     audience: AuthSessionAudience = AuthSessionAudience.INTERNAL,
+    expectedPasswordHash?: string,
   ): Promise<CreatedRefreshSession> {
+    if (audience === AuthSessionAudience.PORTAL && !tx) return this.prisma.$transaction(async client => this.createSession(userId, req, client, tenantContext, audience, expectedPasswordHash));
     const prisma = tx ?? this.prisma;
+    if (audience === AuthSessionAudience.PORTAL) {
+      await this.lockPortalUser(prisma, userId);
+      await this.checkPortalContext(prisma, userId, tenantContext);
+      const current = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+      if (!expectedPasswordHash || current.passwordHash !== expectedPasswordHash) throw new UnauthorizedException('Portal credentials changed; sign in again');
+    }
 
     const refreshToken = this.generateRefreshToken(tenantContext);
     const refreshTokenHash = this.hashRefreshToken(refreshToken);
@@ -118,6 +132,7 @@ export class RefreshTokenService {
         ipAddress: this.extractIpAddress(req),
         expiresAt: refreshTokenExpiresAt,
         audience,
+        portalSessionId: audience === AuthSessionAudience.PORTAL ? randomUUID() : null,
         activeCustomerMembershipId:
           tenantContext && 'portal' in tenantContext
             ? tenantContext.customerMembershipId
@@ -130,6 +145,7 @@ export class RefreshTokenService {
       refreshTokenMaxAgeMs,
       refreshTokenExpiresAt,
       refreshSessionId: session.id,
+      portalSessionId: session.portalSessionId,
       tenantContext: tenantContext ?? null,
     };
   }
@@ -155,10 +171,8 @@ export class RefreshTokenService {
     }
 
     if (existingSession.revokedAt) {
-      await this.revokeActiveSessionsForUser(
-        existingSession.userId,
-        'REUSE_DETECTED',
-      );
+      if (existingSession.audience === AuthSessionAudience.PORTAL) await this.revokePortalFamily(existingSession.userId, existingSession.portalSessionId, 'REUSE_DETECTED');
+      else await this.revokeActiveSessionsForUser(existingSession.userId, 'REUSE_DETECTED');
 
       throw new UnauthorizedException('Refresh token has been revoked');
     }
@@ -191,6 +205,13 @@ export class RefreshTokenService {
     const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
+      if (existingSession.audience === AuthSessionAudience.PORTAL) {
+        if (!existingSession.portalSessionId) throw new UnauthorizedException('Portal session requires a new login');
+        await this.lockPortalUser(tx, existingSession.userId);
+        const user = await tx.user.findUniqueOrThrow({ where: { id: existingSession.userId } });
+        if (!user.isActive || user.passwordHash !== existingSession.user.passwordHash) throw new UnauthorizedException('Portal credentials changed');
+        await this.checkPortalContext(tx, user.id, tenantContext);
+      }
       const revokeResult = await tx.refreshSession.updateMany({
         where: {
           id: existingSession.id,
@@ -218,6 +239,8 @@ export class RefreshTokenService {
       const newSession = await tx.refreshSession.create({
         data: {
           userId: existingSession.userId,
+          portalSessionId: existingSession.portalSessionId,
+          ...(existingSession.audience === AuthSessionAudience.PORTAL && { createdAt: existingSession.createdAt }),
           refreshTokenHash: newRefreshTokenHash,
           userAgent: this.extractUserAgent(req),
           ipAddress: this.extractIpAddress(req),
@@ -247,6 +270,7 @@ export class RefreshTokenService {
       refreshTokenMaxAgeMs,
       refreshTokenExpiresAt,
       refreshSessionId: result.id,
+      portalSessionId: result.portalSessionId,
       tenantContext,
     };
   }
@@ -295,11 +319,46 @@ export class RefreshTokenService {
     audience: AuthSessionAudience,
     reason = 'LOGOUT_ALL',
   ): Promise<number> {
+    if (audience === AuthSessionAudience.PORTAL) return this.prisma.$transaction(async tx => {
+      await this.lockPortalUser(tx, userId);
+      const result = await tx.refreshSession.updateMany({ where: { userId, audience, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: reason } });
+      return result.count;
+    });
     const result = await this.prisma.refreshSession.updateMany({
       where: { userId, audience, revokedAt: null, expiresAt: { gt: new Date() } },
       data: { revokedAt: new Date(), revokedReason: reason },
     });
     return result.count;
+  }
+
+  private async lockPortalUser(tx: Prisma.TransactionClient, userId: string) {
+    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id"=${userId} FOR UPDATE`;
+  }
+
+  private async checkPortalContext(tx: Prisma.TransactionClient, userId: string, context?: RefreshSessionContext | null) {
+    if (!context || !('portal' in context)) throw new UnauthorizedException('Missing portal context');
+    const membership = await resolvePortalMembership(tx, userId, context.customerMembershipId);
+    if (membership.companyId !== context.activeCompanyId || membership.organizationId !== context.activeOrganizationId) throw new UnauthorizedException('Invalid portal context');
+  }
+
+  async revokePortalFamily(userId: string, familyId: string | null | undefined, reason = 'PORTAL_LOGOUT') {
+    if (!familyId) throw new UnauthorizedException('Portal session requires a new login');
+    return this.prisma.$transaction(async tx => {
+      await this.lockPortalUser(tx, userId);
+      const owned = await tx.refreshSession.findFirst({ where: { userId, audience: AuthSessionAudience.PORTAL, portalSessionId: familyId } });
+      if (!owned) throw new NotFoundException('Portal session not found');
+      await tx.refreshSession.updateMany({ where: { userId, audience: AuthSessionAudience.PORTAL, portalSessionId: familyId, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: reason } });
+    });
+  }
+
+  async logoutPortalToken(token: string) {
+    const row = await this.prisma.refreshSession.findUnique({ where: { refreshTokenHash: this.hashRefreshToken(token) } });
+    if (row?.audience === AuthSessionAudience.PORTAL && row.portalSessionId) await this.revokePortalFamily(row.userId, row.portalSessionId);
+  }
+
+  async listPortalSessions(userId: string, currentId: string) {
+    const rows = await this.prisma.refreshSession.findMany({ where: { userId, audience: AuthSessionAudience.PORTAL, portalSessionId: { not: null }, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { lastUsedAt: 'desc' } });
+    return rows.map(row => ({ id: row.portalSessionId!, userAgent: row.userAgent, createdAt: row.createdAt, lastUsedAt: row.lastUsedAt, expiresAt: row.expiresAt, current: row.portalSessionId === currentId }));
   }
 
   async listUserSessions(
@@ -407,6 +466,7 @@ async revokeAllUserSessionsExceptToken(
     await this.prisma.refreshSession.updateMany({
       where: {
         userId,
+        audience: AuthSessionAudience.INTERNAL,
         revokedAt: null,
         expiresAt: {
           gt: new Date(),

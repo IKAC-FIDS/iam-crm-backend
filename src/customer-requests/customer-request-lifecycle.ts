@@ -14,3 +14,4 @@ export function assertCustomerRequestTransition(from: CustomerRequestStatus, to:
   if (!transitions[from].includes(to)) throw new BadRequestException({ code: 'INVALID_REQUEST_STATUS_TRANSITION', message: `Transition from ${from} to ${to} is not permitted` });
 }
 export function allowedCustomerRequestTransitions(status: CustomerRequestStatus) { return [...transitions[status]]; }
+export function customerMayCancel(status: CustomerRequestStatus, ownsRequest: boolean, isAdmin: boolean) { return (status === 'DRAFT' || status === 'SUBMITTED') && (ownsRequest || isAdmin); }

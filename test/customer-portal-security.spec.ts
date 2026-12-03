@@ -29,6 +29,12 @@ describe('customer portal security boundary', () => {
   it('preserves the portal audience and membership context during rotation', async () => {
     const rows = new Map<string, any>();
     const prisma: any = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'u1', isActive: true, passwordHash: 'hash' }) },
+      customerCompanyMembership: { findFirst: jest.fn(async ({ where }: any) => {
+        const second = where.id === 'm2';
+        return { id: where.id, userId: 'u1', organizationId: second ? 'o2' : 'o1', companyId: second ? 'c2' : 'c1', company: { id: second ? 'c2' : 'c1', organizationId: second ? 'o2' : 'o1' } };
+      }) },
       refreshSession: {
         create: jest.fn(async ({ data }: any) => {
           const row = { id: `s${rows.size + 1}`, revokedAt: null, ...data };
@@ -45,6 +51,7 @@ describe('customer portal security boundary', () => {
                 user: {
                   id: row.userId,
                   isActive: true,
+                  passwordHash: 'hash',
                   principalType: UserPrincipalType.CUSTOMER,
                 },
               }
@@ -78,6 +85,7 @@ describe('customer portal security boundary', () => {
         customerMembershipId: 'm1',
       },
       AuthSessionAudience.PORTAL,
+      'hash',
     );
 
     const rotated = await service.rotateRefreshToken(
@@ -102,6 +110,7 @@ describe('customer portal security boundary', () => {
       audience: AuthSessionAudience.PORTAL,
       activeCustomerMembershipId: 'm2',
     });
+    expect(rotated.portalSessionId).toBe(initial.portalSessionId);
     await expect(
       service.getActiveSession(
         rotated.refreshToken,
@@ -180,7 +189,7 @@ describe('customer portal security boundary', () => {
 
   it('prevents removing the final active customer admin', async () => {
     const membership = { id: 'm1', companyId: 'c1', organizationId: 'o1', userId: 'u1', role: CustomerRole.CUSTOMER_ADMIN, status: CustomerMembershipStatus.ACTIVE, activatedAt: new Date() };
-    const tx = { customerCompanyMembership: { count: jest.fn().mockResolvedValue(0) } };
+    const tx = { $queryRaw: jest.fn(), customerCompanyMembership: { count: jest.fn().mockResolvedValue(0) } };
     const prisma = { customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue(membership) }, $transaction: jest.fn((fn: any) => fn(tx)) } as any;
     const service = new CustomerUsersService(prisma, {} as any, {} as any, {} as any, {} as any);
     await expect(service.updateMembership('c1', 'o1', 'm1', { role: CustomerRole.CUSTOMER_USER }, 'actor')).rejects.toBeInstanceOf(ConflictException);
