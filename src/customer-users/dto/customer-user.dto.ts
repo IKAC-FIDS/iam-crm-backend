@@ -18,3 +18,9 @@ export class AdminRevokeCustomerMembershipDto {
   reason!: string;
 }
 export class RecoveryCustomerAdminDto { @IsString() @IsEmail() email!: string; }
+export class AdminActivateCustomerAccountDto {
+  @ApiProperty({ minLength: 10, maxLength: 1000, description: 'Required administrative reason for reactivating a shared customer account.' })
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @Length(10, 1000)
+  reason!: string;
+}

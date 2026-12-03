@@ -16,11 +16,14 @@ import type { PortalPrincipal } from '../customer-access/portal-principal';
 import { PortalRoles } from '../customer-access/portal-roles.decorator';
 import { PortalRolesGuard } from '../customer-access/portal-roles.guard';
 import { CustomerUsersService } from './customer-users.service';
-import { AdminRevokeCustomerMembershipDto, InviteCustomerDto, SetCompanyPortalEnabledDto, UpdateCustomerMembershipDto } from './dto/customer-user.dto';
+import { AdminActivateCustomerAccountDto, AdminRevokeCustomerMembershipDto, InviteCustomerDto, SetCompanyPortalEnabledDto, UpdateCustomerMembershipDto } from './dto/customer-user.dto';
 
 @Controller('companies/:companyId/portal-access')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class InternalCustomerUsersController {
+  @Post('memberships/:membershipId/activate-account') @Permissions('company-customer-user:manage')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  activateAccount(@Param('companyId') companyId: string, @Param('membershipId') membershipId: string, @Body() dto: AdminActivateCustomerAccountDto, @CurrentUser() user: CurrentUserPayload) { return this.service.activateCustomerAccount(companyId, getCurrentOrganizationId(user), membershipId, dto.reason, user); }
   constructor(private readonly service: CustomerUsersService, private readonly recovery: PortalRecoveryService) {}
   @Post('memberships/:membershipId/password-recovery') @Permissions('company-customer-user:manage')
   @Throttle({ default: { limit: 5, ttl: 60000 } })

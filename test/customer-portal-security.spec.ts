@@ -205,4 +205,22 @@ describe('customer portal security boundary', () => {
     await expect(service.adminRevokeMembership('c1', 'o1', 'm1', 'پایان همکاری مشتری', { userId: 'manager', email: 'm@example.com', role: 'MANAGER' })).rejects.toThrow('فقط ادمین داخلی');
     await expect(service.adminRevokeMembership('c1', 'o1', 'm1', '   ', { userId: 'admin', email: 'a@example.com', role: 'ADMIN' })).rejects.toThrow('دلیل حذف عضویت');
   });
+
+  it('reactivates only the scoped customer account and audits the required reason', async () => {
+    const tx = { $queryRaw: jest.fn(), customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue({ userId: 'u1', user: { id: 'u1', isActive: false, principalType: UserPrincipalType.CUSTOMER } }) }, user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, refreshSession: { updateMany: jest.fn() } };
+    const prisma = { $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)) };
+    const audit = { record: jest.fn() };
+    const service = new CustomerUsersService(prisma as never, { assertCompany: jest.fn() } as never, audit as never, {} as never, {} as never);
+    jest.spyOn(service, 'overview').mockResolvedValue({} as never);
+    await service.activateCustomerAccount('c1', 'o1', 'm1', '  بررسی هویت و تأیید فعال‌سازی  ', { userId: 'admin', email: 'a@example.com', role: 'ADMIN' });
+    expect(tx.customerCompanyMembership.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'm1', companyId: 'c1', organizationId: 'o1', status: CustomerMembershipStatus.ACTIVE } }));
+    expect(tx.user.updateMany).toHaveBeenCalledWith({ where: { id: 'u1', principalType: UserPrincipalType.CUSTOMER, isActive: false }, data: { isActive: true } });
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'customer.account_reactivated', actorId: 'admin', metadata: expect.objectContaining({ reason: 'بررسی هویت و تأیید فعال‌سازی', sharedAccount: true }) }), tx);
+  });
+
+  it('rejects customer account activation without internal ADMIN authority or a reason', async () => {
+    const service = new CustomerUsersService({} as never, {} as never, {} as never, {} as never, {} as never);
+    await expect(service.activateCustomerAccount('c1', 'o1', 'm1', 'بررسی و تأیید فعال‌سازی', { userId: 'manager', email: 'm@example.com', role: 'MANAGER' })).rejects.toThrow('فقط ادمین داخلی');
+    await expect(service.activateCustomerAccount('c1', 'o1', 'm1', ' ', { userId: 'admin', email: 'a@example.com', role: 'ADMIN' })).rejects.toThrow('دلیل فعال‌سازی');
+  });
 });

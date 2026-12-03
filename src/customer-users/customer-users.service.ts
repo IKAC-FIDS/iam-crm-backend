@@ -184,6 +184,25 @@ export class CustomerUsersService {
     return this.overview(companyId, organizationId);
   }
 
+  async activateCustomerAccount(companyId: string, organizationId: string, membershipId: string, reason: string, actor: CurrentUserPayload) {
+    if (actor.role !== 'ADMIN') throw new ForbiddenException('فقط ادمین داخلی سامانه می‌تواند حساب مشتری را فعال کند');
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (trimmedReason.length < 10 || trimmedReason.length > 1000) throw new BadRequestException('دلیل فعال‌سازی باید بین ۱۰ تا ۱۰۰۰ کاراکتر باشد');
+    await this.access.assertCompany(companyId, organizationId);
+    await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id"=${companyId} AND "organizationId"=${organizationId} FOR NO KEY UPDATE`;
+      const membership = await tx.customerCompanyMembership.findFirst({ where: { id: membershipId, companyId, organizationId, status: CustomerMembershipStatus.ACTIVE }, include: { user: { select: { id: true, isActive: true, principalType: true } } } });
+      if (!membership) throw new NotFoundException('عضویت فعال این شرکت یافت نشد؛ ابتدا وضعیت عضویت را بررسی کنید');
+      if (membership.user.principalType !== UserPrincipalType.CUSTOMER) throw new ForbiddenException('این عملیات فقط برای حساب مشتری مجاز است');
+      const changed = await tx.user.updateMany({ where: { id: membership.userId, principalType: UserPrincipalType.CUSTOMER, isActive: false }, data: { isActive: true } });
+      if (changed.count !== 1) throw new ConflictException('حساب قبلاً فعال شده یا تغییر کرده است؛ فهرست را تازه‌سازی کنید');
+      // Do not retain old refresh sessions after administrative reactivation.
+      await tx.refreshSession.updateMany({ where: { userId: membership.userId, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'CUSTOMER_ACCOUNT_REACTIVATED' } });
+      await this.audit.record({ actorId: actor.userId, organizationId, entityType: 'user', entityId: membership.userId, action: 'customer.account_reactivated', before: { isActive: false }, after: { isActive: true }, metadata: { companyId, membershipId, reason: trimmedReason, sharedAccount: true } }, tx);
+    });
+    return this.overview(companyId, organizationId);
+  }
+
   private async assertAnotherAdmin(tx: Prisma.TransactionClient, companyId: string, excludedId: string) {
     const count = await tx.customerCompanyMembership.count({ where: { companyId, id: { not: excludedId }, role: CustomerRole.CUSTOMER_ADMIN, status: CustomerMembershipStatus.ACTIVE } });
     if (!count) throw new ConflictException('آخرین مدیر فعال پرتال را نمی‌توان حذف، تعلیق یا تنزل داد');
