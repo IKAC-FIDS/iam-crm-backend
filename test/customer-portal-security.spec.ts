@@ -118,16 +118,21 @@ describe('customer portal security boundary', () => {
     expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { normalizedEmail: 'same@example.com' } });
   });
 
-  it('uses the configured public frontend URL in invitation emails', async () => {
-    const expiresAt = new Date('2026-10-19T00:00:00.000Z');
+  it.each([true, false])('keeps issued links available with confirmed SMTP dispatch=%s', async (sent) => {
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    const row = { id: 'invitation-1', companyId: 'company-1', organizationId: 'organization-1', normalizedEmail: 'customer@example.com', role: CustomerRole.CUSTOMER_ADMIN, expiresAt, createdAt: new Date(), acceptedAt: null, revokedAt: null, replacedByInvitationId: null, emailDispatchStatus: 'NOT_SENT', emailDispatchFailure: null };
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      company: { findFirst: jest.fn().mockResolvedValue({ legalName: 'شرکت نمونه', brandName: null }) },
+      customerCompanyMembership: { findFirst: jest.fn().mockResolvedValue(null) },
       customerInvitation: {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn(),
-        create: jest.fn().mockResolvedValue({ id: 'invitation-1', expiresAt }),
+        create: jest.fn().mockResolvedValue(row),
       },
     };
     const prisma = {
+      customerInvitation: { update: jest.fn(async ({ data }: any) => ({ ...row, ...data })) },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     } as any;
@@ -140,7 +145,7 @@ describe('customer portal security boundary', () => {
       }),
     } as any;
     const audit = { record: jest.fn().mockResolvedValue(undefined) } as any;
-    const email = { send: jest.fn().mockResolvedValue(undefined) } as any;
+    const email = { send: sent ? jest.fn().mockResolvedValue({ accepted: ['customer@example.com'] }) : jest.fn().mockRejectedValue(new Error('SMTP sensitive failure must not escape')) } as any;
     const config = {
       get: jest.fn((key: string, fallback: string) =>
         key === 'FRONTEND_URL' ? 'https://op.neshane.co/' : fallback,
@@ -148,13 +153,19 @@ describe('customer portal security boundary', () => {
     } as any;
     const service = new CustomerUsersService(prisma, access, audit, email, config);
 
-    await service.invite(
+    const issued = await service.invite(
       'company-1',
       'organization-1',
       'customer@example.com',
       CustomerRole.CUSTOMER_ADMIN,
       'actor-1',
     );
+
+    expect(issued.emailDispatchStatus).toBe(sent ? 'SENT' : 'FAILED');
+    expect(issued.invitationUrl).toMatch(/^https:\/\/op.neshane.co\/portal\/invitation\//);
+    expect(JSON.stringify(issued)).not.toContain('SMTP sensitive failure');
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain(issued.invitationUrl);
+    expect(tx.customerInvitation.create.mock.invocationCallOrder[0]).toBeLessThan(email.send.mock.invocationCallOrder[0]);
 
     expect(email.send).toHaveBeenCalledWith(
       'organization-1',

@@ -1615,6 +1615,8 @@ model CustomerRequestShare {
 }
 
 model CustomerInvitation {
+  emailDispatchStatus    String       @default("NOT_SENT")
+  emailDispatchFailure   String?
   id                     String       @id @default(uuid())
   organizationId         String
   organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

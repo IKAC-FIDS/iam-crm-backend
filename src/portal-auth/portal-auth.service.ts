@@ -126,7 +126,7 @@ export class PortalAuthService {
       });
       return membership;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    await this.audit.record({ actorId: user!.id, organizationId: result.organizationId, entityType: 'customer-invitation', entityId: invitation.id, action: 'customer.invitation_accepted' });
+    await this.audit.record({ actorId: user!.id, organizationId: result.organizationId, entityType: 'customer-invitation', entityId: invitation.id, action: 'customer.invitation_accepted', metadata: { companyId: invitation.companyId, recipientFingerprint: createHash('sha256').update(invitation.normalizedEmail).digest('hex') } });
     return this.createSession(user!, result, req);
   }
 

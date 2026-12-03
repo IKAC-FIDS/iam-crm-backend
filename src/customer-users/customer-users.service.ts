@@ -6,6 +6,17 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { CustomerAccessService } from '../customer-access/customer-access.service';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { EmailDispatchStatus, InvitationMetadataDto, InvitationStatus, IssuedInvitationDto } from './dto/invitation-response.dto';
+
+const invitationSelect = { id: true, normalizedEmail: true, role: true, expiresAt: true, createdAt: true,
+  acceptedAt: true, revokedAt: true, replacedByInvitationId: true, emailDispatchStatus: true, emailDispatchFailure: true } as const;
+function invitationStatus(row: { acceptedAt: Date | null; revokedAt: Date | null; replacedByInvitationId: string | null; expiresAt: Date }): InvitationStatus {
+  return row.acceptedAt ? 'ACCEPTED' : row.replacedByInvitationId ? 'SUPERSEDED' : row.revokedAt ? 'REVOKED' : row.expiresAt <= new Date() ? 'EXPIRED' : 'PENDING';
+}
+function metadata(row: { id: string; normalizedEmail: string; role: CustomerRole; expiresAt: Date; createdAt: Date; acceptedAt: Date | null; revokedAt: Date | null; replacedByInvitationId: string | null; emailDispatchStatus: string; emailDispatchFailure: string | null }): InvitationMetadataDto {
+  return { id: row.id, normalizedEmail: row.normalizedEmail, role: row.role, expiresAt: row.expiresAt, createdAt: row.createdAt,
+    status: invitationStatus(row), emailDispatchStatus: row.emailDispatchStatus as EmailDispatchStatus, emailDispatchFailure: row.emailDispatchFailure };
+}
 
 @Injectable()
 export class CustomerUsersService {
@@ -26,9 +37,9 @@ export class CustomerUsersService {
     const company = await this.access.assertCompany(companyId, organizationId);
     const [memberships, invitations] = await Promise.all([
       this.prisma.customerCompanyMembership.findMany({ where: { companyId, organizationId }, include: { user: { select: { id: true, fullName: true, email: true, isActive: true } } }, orderBy: { createdAt: 'desc' } }),
-      this.prisma.customerInvitation.findMany({ where: { companyId, organizationId, acceptedAt: null, revokedAt: null, replacedByInvitationId: null }, select: { id: true, normalizedEmail: true, role: true, expiresAt: true, createdAt: true }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.customerInvitation.findMany({ where: { companyId, organizationId }, select: invitationSelect, orderBy: { createdAt: 'desc' } }),
     ]);
-    return { portalEnabled: company.portalEnabled, portalEnabledAt: company.portalEnabledAt, memberships, invitations };
+    return { portalEnabled: company.portalEnabled, portalEnabledAt: company.portalEnabledAt, memberships, invitations: invitations.map(metadata) };
   }
 
   async setPortalEnabled(companyId: string, organizationId: string, enabled: boolean, actorId: string) {
@@ -45,7 +56,7 @@ export class CustomerUsersService {
     return this.overview(companyId, organizationId);
   }
 
-  async invite(companyId: string, organizationId: string, email: string, role: CustomerRole, actorId: string) {
+  async invite(companyId: string, organizationId: string, email: string, role: CustomerRole, actorId: string): Promise<IssuedInvitationDto> {
     const company = await this.access.assertCompany(companyId, organizationId);
     if (!company.portalEnabled) throw new ConflictException('ابتدا دسترسی پرتال شرکت را فعال کنید');
     const normalizedEmail = this.normalize(email);
@@ -58,28 +69,82 @@ export class CustomerUsersService {
     const rawToken = randomBytes(48).toString('base64url');
     const id = randomUUID();
     const now = new Date();
+    const invitationUrl = this.invitationUrl(rawToken);
     const invitation = await this.prisma.$transaction(async (tx) => {
-      const pending = await tx.customerInvitation.findMany({ where: { companyId, normalizedEmail, acceptedAt: null, revokedAt: null, replacedByInvitationId: null } });
-      if (pending.length) await tx.customerInvitation.updateMany({ where: { id: { in: pending.map(x => x.id) } }, data: { revokedAt: now, replacedByInvitationId: id } });
+      await this.lockCompany(tx, companyId, organizationId);
+      const activeMember = await tx.customerCompanyMembership.findFirst({ where: { companyId, organizationId, status: CustomerMembershipStatus.ACTIVE, user: { normalizedEmail } }, select: { id: true } });
+      if (activeMember) throw new ConflictException('این کاربر هم‌اکنون عضو فعال شرکت است');
+      const pending = await tx.customerInvitation.findMany({ where: { companyId, organizationId, normalizedEmail, acceptedAt: null, revokedAt: null, replacedByInvitationId: null } });
+      if (pending.length) {
+        const claimed = await tx.customerInvitation.updateMany({ where: { id: { in: pending.map(x => x.id) }, acceptedAt: null, revokedAt: null, replacedByInvitationId: null }, data: { revokedAt: now, replacedByInvitationId: id } });
+        if (claimed.count !== pending.length) throw new ConflictException('دعوت قبلی تغییر کرده است؛ فهرست را تازه‌سازی کنید');
+      }
       const created = await tx.customerInvitation.create({ data: { id, organizationId, companyId, normalizedEmail, role, tokenHash: createHash('sha256').update(rawToken).digest('hex'), invitedById: actorId, expiresAt: new Date(now.getTime() + 72 * 60 * 60 * 1000) } });
       await this.audit.record({ actorId, organizationId, entityType: 'customer-invitation', entityId: created.id, action: 'customer.invited', metadata: { companyId, recipientFingerprint: createHash('sha256').update(normalizedEmail).digest('hex'), role } }, tx);
       return created;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    const baseUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:5173').replace(/\/$/, '');
-    await this.email.send(organizationId, { to: normalizedEmail, subject: `دعوت به پرتال ${company.brandName || company.legalName}`, text: `برای فعال‌سازی حساب پرتال از این پیوند استفاده کنید:\n${baseUrl}/portal/invitation/${encodeURIComponent(rawToken)}\nاین پیوند تا ۷۲ ساعت معتبر است.` });
-    return { id: invitation.id, email: normalizedEmail, role, expiresAt: invitation.expiresAt };
+    });
+    return this.dispatch(invitation, invitationUrl, company.brandName || company.legalName, actorId);
   }
 
-  async resend(companyId: string, organizationId: string, invitationId: string, actorId: string) {
-    const current = await this.prisma.customerInvitation.findFirst({ where: { id: invitationId, companyId, organizationId, acceptedAt: null, revokedAt: null } });
-    if (!current) throw new NotFoundException('Invitation not found');
-    return this.invite(companyId, organizationId, current.normalizedEmail, current.role, actorId);
+  async resend(companyId: string, organizationId: string, invitationId: string, actorId: string): Promise<IssuedInvitationDto> {
+    return this.replace(companyId, organizationId, invitationId, actorId, true);
+  }
+
+  async generateLink(companyId: string, organizationId: string, invitationId: string, actorId: string): Promise<IssuedInvitationDto> {
+    return this.replace(companyId, organizationId, invitationId, actorId, false);
+  }
+
+  private invitationUrl(token: string) {
+    const base = this.config.get<string>('FRONTEND_URL', 'http://localhost:5173').replace(/\/$/, '');
+    return `${base}/portal/invitation/${encodeURIComponent(token)}`;
+  }
+
+  private async lockCompany(tx: Prisma.TransactionClient, companyId: string, organizationId: string) {
+    await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id"=${companyId} AND "organizationId"=${organizationId} FOR NO KEY UPDATE`;
+    const company = await tx.company.findFirst({ where: { id: companyId, organizationId, archivedAt: null, portalEnabled: true } });
+    if (!company) throw new ConflictException('پرتال شرکت فعال یا در دسترس نیست');
+    return company;
+  }
+
+  private async replace(companyId: string, organizationId: string, invitationId: string, actorId: string, sendEmail: boolean): Promise<IssuedInvitationDto> {
+    const rawToken = randomBytes(48).toString('base64url');
+    const invitationUrl = this.invitationUrl(rawToken);
+    const { invitation, company } = await this.prisma.$transaction(async tx => {
+      const company = await this.lockCompany(tx, companyId, organizationId);
+      const current = await tx.customerInvitation.findFirst({ where: { id: invitationId, companyId, organizationId } });
+      if (!current) throw new NotFoundException('دعوت‌نامه یافت نشد');
+      if (invitationStatus(current) !== 'PENDING') throw new ConflictException('فقط دعوت‌نامه معتبر در انتظار پذیرش قابل جایگزینی است؛ برای دعوت منقضی، دعوت‌نامه جدید صادر کنید');
+      const now = new Date();
+      const id = randomUUID();
+      // Conditional claim also serializes with invitation acceptance, which does not hold the company lock.
+      const claimed = await tx.customerInvitation.updateMany({ where: { id: current.id, companyId, organizationId, acceptedAt: null, revokedAt: null, replacedByInvitationId: null, expiresAt: { gt: now } }, data: { revokedAt: now, replacedByInvitationId: id } });
+      if (claimed.count !== 1) throw new ConflictException('دعوت‌نامه تغییر کرده است؛ فهرست را تازه‌سازی کنید');
+      const invitation = await tx.customerInvitation.create({ data: { id, companyId, organizationId, normalizedEmail: current.normalizedEmail, role: current.role, invitedById: current.invitedById, expiresAt: current.expiresAt, tokenHash: createHash('sha256').update(rawToken).digest('hex') } });
+      await this.audit.record({ actorId, organizationId, entityType: 'customer-invitation', entityId: id, action: sendEmail ? 'customer.invitation_resent' : 'customer.invitation_link_generated', metadata: { companyId, previousInvitationId: current.id, recipientFingerprint: createHash('sha256').update(current.normalizedEmail).digest('hex'), role: current.role, emailRequested: sendEmail } }, tx);
+      return { invitation, company };
+    });
+    if (sendEmail) return this.dispatch(invitation, invitationUrl, company.brandName || company.legalName, actorId);
+    return { ...metadata(invitation), email: invitation.normalizedEmail, invitationUrl };
+  }
+
+  private async dispatch(invitation: Parameters<typeof metadata>[0] & { organizationId: string; companyId: string }, invitationUrl: string, companyName: string, actorId: string): Promise<IssuedInvitationDto> {
+    let emailDispatchStatus: EmailDispatchStatus = 'FAILED';
+    try {
+      const result = await this.email.send(invitation.organizationId, { to: invitation.normalizedEmail, subject: `دعوت به پرتال ${companyName}`, text: `برای فعال‌سازی حساب پرتال از این پیوند استفاده کنید:\n${invitationUrl}\nاعتبار پیوند تا ${invitation.expiresAt.toISOString()} است. این لینک محرمانه است.` });
+      // SMTP acceptance is dispatch confirmation, not evidence of inbox delivery.
+      if (result.accepted?.some(address => String(address).toLowerCase() === invitation.normalizedEmail)) emailDispatchStatus = 'SENT';
+    } catch { /* Never log SMTP exceptions: they may contain credentials, recipients or message bodies. */ }
+    const emailDispatchFailure = emailDispatchStatus === 'FAILED' ? 'ارسال ایمیل تأیید نشد؛ دعوت‌نامه همچنان معتبر است و می‌توان لینک را دستی به اشتراک گذاشت.' : null;
+    const updated = await this.prisma.customerInvitation.update({ where: { id: invitation.id }, data: { emailDispatchStatus, emailDispatchFailure } });
+    await this.audit.record({ actorId, organizationId: invitation.organizationId, entityType: 'customer-invitation', entityId: invitation.id, action: emailDispatchStatus === 'FAILED' ? 'customer.invitation_email_failed' : 'customer.invitation_email_sent', metadata: { companyId: invitation.companyId, recipientFingerprint: createHash('sha256').update(invitation.normalizedEmail).digest('hex'), emailDispatchStatus } });
+    return { ...metadata(updated), email: invitation.normalizedEmail, invitationUrl };
   }
 
   async revokeInvitation(companyId: string, organizationId: string, invitationId: string, actorId: string) {
-    const result = await this.prisma.customerInvitation.updateMany({ where: { id: invitationId, companyId, organizationId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+    const current = await this.prisma.customerInvitation.findFirst({ where: { id: invitationId, companyId, organizationId }, select: { normalizedEmail: true } });
+    const result = await this.prisma.customerInvitation.updateMany({ where: { id: invitationId, companyId, organizationId, acceptedAt: null, revokedAt: null, replacedByInvitationId: null }, data: { revokedAt: new Date() } });
     if (!result.count) throw new NotFoundException('Invitation not found');
-    await this.audit.record({ actorId, organizationId, entityType: 'customer-invitation', entityId: invitationId, action: 'customer.invitation_revoked' });
+    await this.audit.record({ actorId, organizationId, entityType: 'customer-invitation', entityId: invitationId, action: 'customer.invitation_revoked', metadata: { companyId, recipientFingerprint: createHash('sha256').update(current?.normalizedEmail ?? '').digest('hex') } });
     return { success: true };
   }
 
