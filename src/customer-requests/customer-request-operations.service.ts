@@ -48,6 +48,10 @@ export class CustomerRequestOperationsService {
     if (dto.assignedToId) await this.assertUser(dto.assignedToId, request.organizationId);
     if (dto.responsibleTeamId) await this.assertTeam(dto.responsibleTeamId, request.organizationId);
     const next = { priority: dto.priority ?? request.priority, assignedToId: dto.assignedToId === undefined ? request.assignedToId : dto.assignedToId, responsibleTeamId: dto.responsibleTeamId === undefined ? request.responsibleTeamId : dto.responsibleTeamId, routingDestination: dto.routingDestination ?? request.routingDestination ?? request.requestType.defaultRoutingDestination };
+    if ((dto.assignedToId !== undefined || dto.responsibleTeamId !== undefined) && next.assignedToId && next.responsibleTeamId) {
+      const member = await this.prisma.user.findFirst({ where: { id: next.assignedToId, organizationId: request.organizationId, teamId: next.responsibleTeamId, principalType: 'INTERNAL', isActive: true }, select: { id: true } });
+      if (!member) throw new BadRequestException('مسئول باید عضو فعال تیم انتخاب‌شده باشد');
+    }
     const complete = dto.completeTriage ?? true;
     return this.prisma.$transaction(async tx => {
       const changed = await tx.customerRequest.updateMany({ where: { id, organizationId: request.organizationId, revision: dto.expectedRevision }, data: { ...next, triageReason: dto.internalReason?.trim() || null, triageStatus: complete ? 'TRIAGED' : 'UNTRIAGED', triagedAt: complete ? new Date() : null, triagedById: complete ? user.userId : null, revision: { increment: 1 } } });
