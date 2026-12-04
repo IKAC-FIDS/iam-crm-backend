@@ -8,6 +8,7 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import { randomUUID } from 'crypto';
+import type { Request } from 'express';
 import NodeCache from 'node-cache';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -147,7 +148,7 @@ export class PasskeysService {
     return { challengeId, options };
   }
 
-  async verifyAuthentication(dto: VerifyPasskeyAuthenticationDto) {
+  async verifyAuthentication(dto: VerifyPasskeyAuthenticationDto, req?: Request) {
     const expectedChallenge = this.challenges.get<string>(this.authenticationKey(dto.challengeId));
     if (!expectedChallenge) throw new BadRequestException('Passkey authentication challenge expired');
 
@@ -216,7 +217,7 @@ export class PasskeysService {
       metadata: { credentialId: passkey.credentialId },
     });
 
-    return this.authService.buildLoginResponse(passkey.user, tenant);
+    return this.authService.buildSessionLoginResponse(passkey.user, req, tenant);
   }
 
   async listForUser(userId: string) {

@@ -7,6 +7,8 @@ import {
   HttpStatus,
   Param,
   Post,
+  Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -22,6 +24,9 @@ import { VerifyPasskeyAuthenticationDto } from './dto/verify-passkey-authenticat
 import { VerifyPasskeyRegistrationDto } from './dto/verify-passkey-registration.dto';
 import { PasskeysService } from './passkeys.service';
 import { CookieOriginGuard } from '../../common/guards/cookie-origin.guard';
+import type { Request, Response } from 'express';
+import { setRefreshTokenCookie } from '../../common/cookies/refresh-token-cookie';
+import { AuthService } from '../auth.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('me/passkeys')
@@ -60,7 +65,7 @@ export class MyPasskeysController {
 @Controller('auth/passkeys')
 @UseGuards(CookieOriginGuard)
 export class AuthPasskeysController {
-  constructor(private passkeysService: PasskeysService) {}
+  constructor(private passkeysService: PasskeysService, private authService: AuthService) {}
 
   @Post('authentication/options')
   @HttpCode(HttpStatus.OK)
@@ -70,8 +75,14 @@ export class AuthPasskeysController {
 
   @Post('authentication/verify')
   @HttpCode(HttpStatus.OK)
-  verifyAuthentication(@Body() dto: VerifyPasskeyAuthenticationDto) {
-    return this.passkeysService.verifyAuthentication(dto);
+  async verifyAuthentication(
+    @Body() dto: VerifyPasskeyAuthenticationDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.passkeysService.verifyAuthentication(dto, req);
+    setRefreshTokenCookie(res, result.refreshToken, result.refreshTokenMaxAgeMs);
+    return this.authService.toPublicAuthResponse(result);
   }
 }
 
