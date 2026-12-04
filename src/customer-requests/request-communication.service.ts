@@ -34,7 +34,7 @@ export class RequestCommunicationService {
     const request = await this.access(id, actor), page = q.page ?? 1, limit = q.limit ?? 20;
     if (request.status === 'DRAFT') throw new ConflictException('گفت‌وگو پس از ارسال نهایی درخواست در دسترس است');
     const where = { requestId: id, organizationId: request.organizationId, companyId: request.companyId, ...(actor.portal ? portalMessagePredicate() : {}) };
-    const [rows, total] = await Promise.all([this.prisma.customerRequestMessage.findMany({ where, select: safeMessageSelect, orderBy: { position: 'asc' }, skip: (page - 1) * limit, take: limit }), this.prisma.customerRequestMessage.count({ where })]);
+    const [rows, total] = await Promise.all([this.prisma.customerRequestMessage.findMany({ where, select: safeMessageSelect, orderBy: { position: 'desc' }, skip: (page - 1) * limit, take: limit }), this.prisma.customerRequestMessage.count({ where })]);
     const actions = this.actions(request, actor);
     let unreadCount = 0, lastReadPosition = '0';
     if (actor.portal) {
