@@ -128,7 +128,7 @@ export class RequestCommunicationService {
         UNION ALL
         SELECT 'operation:' || o."id", o."action", 'عملیات داخلی ثبت شد', o."createdAt", NULL::text FROM "customer_request_operational_history" o
         WHERE ${internal} AND o."requestId"=${id} AND o."organizationId"=${scope.organizationId} AND o."companyId"=${scope.companyId}
-      ) events ORDER BY "createdAt" ASC, id ASC LIMIT ${limit + 1} OFFSET ${(page - 1) * limit}`;
+      ) events ORDER BY "createdAt" DESC, id DESC LIMIT ${limit + 1} OFFSET ${(page - 1) * limit}`;
     return { data: rows.slice(0, limit), meta: { page, limit, hasNext: rows.length > limit } };
   }
 

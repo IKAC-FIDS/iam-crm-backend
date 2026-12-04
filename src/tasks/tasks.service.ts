@@ -412,8 +412,14 @@ export class TasksService {
 
   async findOne(id: string, user: CurrentUserPayload) {
     const task = await this.getTaskInScope(id, user);
-
-    return task;
+    const customerRequests = this.hasPermission(user, 'customer-request:view')
+      ? await this.prisma.customerRequestCrmLink.findMany({
+        where: { taskId: id, organizationId: getCurrentOrganizationId(user), unlinkedAt: null, request: { status: { not: 'DRAFT' }, company: { archivedAt: null } } },
+        select: { request: { select: { id: true, title: true, trackingNumber: true, companyId: true, status: true } } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }) : [];
+    for (const link of customerRequests) await this.companyAccess.assertCompanyReadable(link.request.companyId, user);
+    return { ...task, customerRequests: customerRequests.map(link => link.request) };
   }
 
   async assertReadable(id: string, user: CurrentUserPayload) {
