@@ -415,11 +415,11 @@ export class TasksService {
     const customerRequests = this.hasPermission(user, 'customer-request:view')
       ? await this.prisma.customerRequestCrmLink.findMany({
         where: { taskId: id, organizationId: getCurrentOrganizationId(user), unlinkedAt: null, request: { status: { not: 'DRAFT' }, company: { archivedAt: null } } },
-        select: { request: { select: { id: true, title: true, trackingNumber: true, companyId: true, status: true } } },
+        select: { id: true, request: { select: { id: true, title: true, trackingNumber: true, companyId: true, status: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }) : [];
     for (const link of customerRequests) await this.companyAccess.assertCompanyReadable(link.request.companyId, user);
-    return { ...task, customerRequests: customerRequests.map(link => link.request) };
+    return { ...task, customerRequests: customerRequests.map(link => ({ ...link.request, linkId: link.id })) };
   }
 
   async assertReadable(id: string, user: CurrentUserPayload) {
@@ -1027,20 +1027,23 @@ export class TasksService {
   async remove(id: string, user: CurrentUserPayload) {
     const current = await this.getTaskForMutation(id, user);
 
-    const deleted = await this.prisma.task.delete({
-      where: { id },
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id"=${id} AND "organizationId"=${current.organizationId} FOR UPDATE`;
+      const links = await tx.customerRequestCrmLink.findMany({ where: { taskId: id, organizationId: current.organizationId } });
+      for (const link of links) {
+        // The exact-target constraint forbids nulling taskId. Archive the link in
+        // audit history before removing its restrictive FK, in the same transaction.
+        await this.audit.record({ actorId: user.userId, organizationId: current.organizationId, entityType: 'customer-request-crm-link', entityId: link.id, action: 'customer_request.crm_link_removed_with_task', before: link, metadata: { requestId: link.requestId, taskId: id, taskTitle: current.title } }, tx);
+        if (!link.unlinkedAt) await tx.customerRequestOperationalHistory.create({ data: {
+          organizationId: link.organizationId, companyId: link.companyId, requestId: link.requestId,
+          actorId: user.userId, action: 'CRM_TASK_DELETED', internalReason: `کار «${current.title}» حذف شد.`, metadata: { taskId: id, taskTitle: current.title, linkId: link.id },
+        } });
+      }
+      await tx.customerRequestCrmLink.deleteMany({ where: { taskId: id, organizationId: current.organizationId } });
+      const deleted = await tx.task.delete({ where: { id } });
+      await this.audit.record({ actorId: user.userId, organizationId: current.organizationId, entityType: 'task', entityId: id, action: 'task.deleted', before: current }, tx);
+      return deleted;
     });
-
-    await this.audit.record({
-      actorId: user.userId,
-      organizationId: current.organizationId,
-      entityType: 'task',
-      entityId: id,
-      action: 'task.deleted',
-      before: current,
-    });
-
-    return deleted;
   }
 
   private buildWhere(
