@@ -14,8 +14,8 @@ import type { CreateLinkedOpportunityDto, CreateLinkedTaskDto, CreateLinkedTechn
 const linkInclude = {
   createdBy: { select: { id: true, fullName: true } },
   task: { select: { id: true, title: true, status: true, priority: true, dueAt: true } },
-  technicalDocument: { select: { id: true, title: true, documentType: true, status: true } },
-  opportunity: { select: { id: true, title: true, priority: true, stage: { select: { id: true, label: true, terminalType: true } } } },
+  technicalDocument: { select: { id: true, title: true, documentType: true, status: true, revision: true } },
+  opportunity: { select: { id: true, title: true, priority: true, archivedAt: true, stage: { select: { id: true, label: true, terminalType: true } } } },
 } satisfies Prisma.CustomerRequestCrmLinkInclude;
 
 @Injectable()

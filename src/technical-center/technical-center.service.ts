@@ -1,3 +1,4 @@
+import { customerRequestRecordLinks } from '../customer-requests/customer-request-record-links';
 import {
   BadRequestException,
   ConflictException,
@@ -427,7 +428,7 @@ export class TechnicalCenterService {
   async getDocument(id: string, user: CurrentUserPayload) {
     const row = await this.prisma.technicalDocument.findFirst({ where: { id, organizationId: getCurrentOrganizationId(user) }, include: documentInclude });
     if (!row) throw new NotFoundException('Technical document not found');
-    return row;
+    return { ...row, customerRequests: await customerRequestRecordLinks(this.prisma, user, { technicalDocumentId: id }) };
   }
 
   async createDocument(dto: CreateDocumentDto, user: CurrentUserPayload) {

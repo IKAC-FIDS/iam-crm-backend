@@ -13,6 +13,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { CurrentUserPayload } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { ArchiveOpportunityDto } from './dto/archive-opportunity.dto';
+import { customerRequestRecordLinks } from '../customer-requests/customer-request-record-links';
 import { ChangeOpportunityOwnerDto } from './dto/change-opportunity-owner.dto';
 import { ChangeOpportunityStageDto } from './dto/change-opportunity-stage.dto';
 import { CreateOpportunityDto } from './dto/create-opportunity.dto';
@@ -316,7 +317,7 @@ export class OpportunitiesService {
     }
 
     return this.withAging(
-      opportunity,
+      { ...opportunity, customerRequests: await customerRequestRecordLinks(this.prisma, user, { opportunityId: id }) },
       new Date(),
       await this.getOrganizationTimezone(user),
     );
