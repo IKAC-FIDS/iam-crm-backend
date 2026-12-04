@@ -20,6 +20,19 @@ const SENSITIVE_KEYS = new Set([
   'jwtsecret',
   'apikey',
   'privatekey',
+  'challenge',
+  'challengeid',
+  'credential',
+  'credentials',
+  'credentialid',
+  'rawid',
+  'authenticatordata',
+  'clientdatajson',
+  'signature',
+  'userhandle',
+  'attestationobject',
+  'response',
+  'body',
 ]);
 
 export function redactSensitiveData(value: unknown): unknown {

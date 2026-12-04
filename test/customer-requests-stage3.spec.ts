@@ -4,6 +4,7 @@ import { CustomerRole } from '@prisma/client';
 import { assertCustomerRequestTransition, allowedCustomerRequestTransitions } from '../src/customer-requests/customer-request-lifecycle';
 import { parseCustomerRequestFormSchema, validateCustomerRequestAnswers } from '../src/customer-requests/customer-request-form';
 import { CustomerRequestsService } from '../src/customer-requests/customer-requests.service';
+import { communicationOpen, mayCustomerReply, mayDownloadRequestFile, portalMessagePredicate } from '../src/customer-requests/customer-request-communication.policy';
 
 const schema = { fields: [
   { key: 'subject', type: 'TEXT', label: 'موضوع', required: true, minLength: 2, maxLength: 20 },
@@ -38,6 +39,18 @@ describe('Stage 3 customer request form security', () => {
 });
 
 describe('Stage 3 request lifecycle', () => {
+  it('keeps internal notes outside the portal predicate and shared access read-only', () => {
+    expect(portalMessagePredicate()).toEqual({ visibility: 'CUSTOMER_VISIBLE' });
+    expect(mayCustomerReply('SUBMITTED', 'creator', 'shared', 'CUSTOMER_USER')).toBe(false);
+    expect(mayCustomerReply('SUBMITTED', 'creator', 'creator', 'CUSTOMER_USER')).toBe(true);
+    expect(communicationOpen('CLOSED')).toBe(false);
+    expect(communicationOpen('CANCELLED')).toBe(false);
+    expect(communicationOpen('DRAFT')).toBe(false);
+    expect(mayDownloadRequestFile('r1', true, { requestId: 'r1', visibility: 'INTERNAL_ONLY' })).toBe(false);
+    expect(mayDownloadRequestFile('r1', true, { requestId: 'r2', visibility: 'CUSTOMER_VISIBLE' })).toBe(false);
+    expect(mayDownloadRequestFile('r1', true, null)).toBe(false);
+    expect(mayDownloadRequestFile('r1', true, { requestId: 'r1', visibility: 'CUSTOMER_VISIBLE' })).toBe(true);
+  });
   it('allows configured transitions', () => { expect(() => assertCustomerRequestTransition('DRAFT', 'SUBMITTED')).not.toThrow(); expect(allowedCustomerRequestTransitions('RESOLVED')).toEqual(['IN_PROGRESS', 'CLOSED']); });
   it('rejects skipped and terminal transitions', () => { expect(() => assertCustomerRequestTransition('DRAFT', 'CLOSED')).toThrow(BadRequestException); expect(() => assertCustomerRequestTransition('CLOSED', 'IN_PROGRESS')).toThrow(BadRequestException); });
 });

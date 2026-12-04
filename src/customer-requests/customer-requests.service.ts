@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { RequestCommunicationEventsService, RequestEventKind } from './request-communication-events.service';
 import { CustomerRequestAvailabilityPolicy, CustomerRequestFormVersionStatus, CustomerRole, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -13,7 +14,7 @@ import type { ConfigureAvailabilityDto, CreatePortalRequestDto, CreateRequestTyp
 
 @Injectable()
 export class CustomerRequestsService {
-  constructor(private prisma: PrismaService, private audit: AuditLogService, private companyAccess: CompanyAccessService) {}
+  constructor(private prisma: PrismaService, private audit: AuditLogService, private companyAccess: CompanyAccessService, @Optional() private events?: RequestCommunicationEventsService) {}
   listTypesInternal(user: CurrentUserPayload, includeRetired = false) {
     return this.prisma.customerRequestType.findMany({ where: { organizationId: getCurrentOrganizationId(user), ...(!includeRetired && { retiredAt: null }) }, include: { currentPublishedVersion: true, companyAvailability: { select: { companyId: true } }, _count: { select: { formVersions: true, requests: true } } }, orderBy: [{ displayOrder: 'asc' }, { displayName: 'asc' }] });
   }
@@ -57,7 +58,7 @@ export class CustomerRequestsService {
     });
   }
   async submit(id: string, p: PortalPrincipal) {
-    return this.prisma.$transaction(async tx => {
+    const result = await this.prisma.$transaction(async tx => {
       const row = await tx.customerRequest.findFirst({ where: { id, organizationId: p.organizationId, companyId: p.companyId, creatorMembershipId: p.membershipId }, include: { formVersion: true, requestType: { include: { companyAvailability: true } } } });
       if (!row) throw new NotFoundException('Request not found');
       if (row.status !== 'DRAFT') throw new ConflictException('درخواست قبلاً ارسال شده یا تغییر کرده است');
@@ -69,25 +70,72 @@ export class CustomerRequestsService {
       if (changed.count !== 1) throw new ConflictException('درخواست هم‌زمان تغییر کرده است؛ اطلاعات را تازه‌سازی کنید');
       await tx.customerRequestStatusHistory.create({ data: { organizationId: p.organizationId, companyId: p.companyId, requestId: id, previousStatus: 'DRAFT', newStatus: 'SUBMITTED', actorType: 'CUSTOMER', actorId: p.userId, customerVisibleExplanation: 'درخواست ثبت شد.' } });
       await this.audit.record({ actorId: p.userId, actorMembershipId: p.membershipId, organizationId: p.organizationId, entityType: 'customer-request', entityId: id, action: 'customer_request.submitted', metadata: { companyId: p.companyId, requestTypeId: row.requestTypeId, formVersionId: row.formVersionId, trackingNumber } }, tx);
+      await this.events?.record(tx, row, 'SUBMITTED', `submitted:${id}`, p.userId);
       return this.portalView(id, p, tx);
     });
+    await this.events?.emit(id, 'SUBMITTED', `submitted:${id}`, p.userId);
+    return result;
   }
-  async cancel(id: string, p: PortalPrincipal) { const row = await this.portalMutation(id, p, false); if (!customerMayCancel(row.status, row.creatorMembershipId === p.membershipId, p.role === CustomerRole.CUSTOMER_ADMIN)) throw new ConflictException('مشتری فقط پیش‌نویس یا درخواست ثبت‌شده را می‌تواند لغو کند'); return this.prisma.$transaction(async tx => { const changed = await tx.customerRequest.updateMany({ where: { id, organizationId: p.organizationId, companyId: p.companyId, status: row.status, revision: row.revision }, data: { status: 'CANCELLED', closedAt: new Date(), revision: { increment: 1 } } }); if (!changed.count) throw new ConflictException('Request status changed; reload and try again'); await tx.customerRequestStatusHistory.create({ data: { organizationId: p.organizationId, companyId: p.companyId, requestId: id, previousStatus: row.status, newStatus: 'CANCELLED', actorType: 'CUSTOMER', actorId: p.userId, customerVisibleExplanation: 'درخواست توسط مشتری لغو شد.' } }); await this.audit.record({ actorId: p.userId, actorMembershipId: p.membershipId, organizationId: p.organizationId, entityType: 'customer-request', entityId: id, action: 'customer_request.cancelled', metadata: { companyId: p.companyId } }, tx); return this.portalView(id, p, tx); }); }
+  async cancel(id: string, p: PortalPrincipal) {
+    const row = await this.portalMutation(id, p, false);
+    if (!customerMayCancel(row.status, row.creatorMembershipId === p.membershipId, p.role === CustomerRole.CUSTOMER_ADMIN)) throw new ConflictException('مشتری فقط پیش‌نویس یا درخواست ثبت‌شده را می‌تواند لغو کند');
+    const result = await this.prisma.$transaction(async tx => {
+      const changed = await tx.customerRequest.updateMany({ where: { id, organizationId: p.organizationId, companyId: p.companyId, status: row.status, revision: row.revision }, data: { status: 'CANCELLED', closedAt: new Date(), revision: { increment: 1 } } });
+      if (!changed.count) throw new ConflictException('Request status changed; reload and try again');
+      await tx.customerRequestStatusHistory.create({ data: { organizationId: p.organizationId, companyId: p.companyId, requestId: id, previousStatus: row.status, newStatus: 'CANCELLED', actorType: 'CUSTOMER', actorId: p.userId, customerVisibleExplanation: 'درخواست توسط مشتری لغو شد.' } });
+      await this.audit.record({ actorId: p.userId, actorMembershipId: p.membershipId, organizationId: p.organizationId, entityType: 'customer-request', entityId: id, action: 'customer_request.cancelled', metadata: { companyId: p.companyId } }, tx);
+      if (row.status !== 'DRAFT') await this.events?.record(tx, row, 'STATUS_CHANGED', `cancelled:${id}`, p.userId);
+      return this.portalView(id, p, tx);
+    });
+    if (row.status !== 'DRAFT') await this.events?.emit(id, 'STATUS_CHANGED', `cancelled:${id}`, p.userId);
+    return result;
+  }
   async listPortal(q: PortalRequestListDto, p: PortalPrincipal) {
     const page = q.page ?? 1, limit = q.limit ?? 20;
     const access: Prisma.CustomerRequestWhereInput = p.role === CustomerRole.CUSTOMER_ADMIN ? {} : { OR: [{ creatorMembershipId: p.membershipId }, { shares: { some: { membershipId: p.membershipId, revokedAt: null } } }] };
     const where: Prisma.CustomerRequestWhereInput = { organizationId: p.organizationId, companyId: p.companyId, AND: [access, ...(q.search ? [{ OR: [{ trackingNumber: { contains: q.search, mode: 'insensitive' as const } }, { title: { contains: q.search, mode: 'insensitive' as const } }] }] : [])], ...(q.status && { status: q.status }), ...(q.requestTypeId && { requestTypeId: q.requestTypeId }) };
+    if (q.unreadOnly) {
+      const unread = await this.prisma.$queryRaw<Array<{ requestId: string }>>`SELECT DISTINCT m."requestId" FROM "customer_request_messages" m LEFT JOIN "customer_request_reads" r ON r."requestId"=m."requestId" AND r."membershipId"=${p.membershipId} WHERE m."organizationId"=${p.organizationId} AND m."companyId"=${p.companyId} AND m."visibility"='CUSTOMER_VISIBLE' AND m."principalType"='INTERNAL' AND m."position">COALESCE(r."position",0)`;
+      where.id = { in: unread.map(row => row.requestId) };
+    }
     const [data, total] = await Promise.all([this.prisma.customerRequest.findMany({ where, select: this.portalListSelect(), orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }), this.prisma.customerRequest.count({ where })]);
-    return { data, meta: this.meta(total, page, limit) };
+    const enriched = await Promise.all(data.map(async row => {
+      const read = await this.prisma.customerRequestRead.findUnique({ where: { requestId_membershipId: { requestId: row.id, membershipId: p.membershipId } }, select: { position: true } });
+      const [unreadMessageCount, latest] = await Promise.all([
+        this.prisma.customerRequestMessage.count({ where: { requestId: row.id, organizationId: p.organizationId, companyId: p.companyId, visibility: 'CUSTOMER_VISIBLE', principalType: 'INTERNAL', position: { gt: read?.position ?? 0n } } }),
+        this.prisma.customerRequestMessage.findFirst({ where: { requestId: row.id, organizationId: p.organizationId, companyId: p.companyId, visibility: 'CUSTOMER_VISIBLE' }, select: { createdAt: true }, orderBy: { position: 'desc' } }),
+      ]);
+      const lastStatus = await this.prisma.customerRequestStatusHistory.findFirst({ where: { requestId: row.id, organizationId: p.organizationId, companyId: p.companyId }, select: { createdAt: true }, orderBy: { createdAt: 'desc' } });
+      const lastCustomerVisibleActivityAt = new Date(Math.max(latest?.createdAt.getTime() ?? 0, lastStatus?.createdAt.getTime() ?? 0, row.submittedAt?.getTime() ?? row.createdAt.getTime()));
+      return { ...row, unreadMessageCount, lastCustomerVisibleActivityAt };
+    }));
+    return { data: enriched, meta: this.meta(total, page, limit) };
   }
-  portalDetail(id: string, p: PortalPrincipal) { return this.portalView(id, p); }
+  portalDetail(id: string, p: PortalPrincipal, db?: Prisma.TransactionClient) { return this.portalView(id, p, db); }
   async portalHistory(id: string, p: PortalPrincipal) { await this.portalView(id, p); return this.prisma.customerRequestStatusHistory.findMany({ where: { requestId: id, organizationId: p.organizationId, companyId: p.companyId }, select: { id: true, previousStatus: true, newStatus: true, customerVisibleExplanation: true, createdAt: true }, orderBy: { createdAt: 'asc' } }); }
   async listShares(id: string, p: PortalPrincipal) { await this.shareAdmin(id, p); return this.prisma.customerRequestShare.findMany({ where: { requestId: id, companyId: p.companyId, revokedAt: null }, select: { id: true, membershipId: true, createdAt: true, membership: { select: { role: true, user: { select: { id: true, fullName: true, email: true } } } } } }); }
   async share(id: string, membershipId: string, p: PortalPrincipal) { await this.shareAdmin(id, p); if (!await this.prisma.customerCompanyMembership.findFirst({ where: { id: membershipId, organizationId: p.organizationId, companyId: p.companyId, status: 'ACTIVE' } })) throw new BadRequestException('Eligible company member not found'); return this.prisma.$transaction(async tx => { const row = await tx.customerRequestShare.upsert({ where: { requestId_membershipId: { requestId: id, membershipId } }, create: { requestId: id, organizationId: p.organizationId, companyId: p.companyId, membershipId, sharedByUserId: p.userId }, update: { revokedAt: null, revokedByUserId: null, sharedByUserId: p.userId } }); await this.audit.record({ actorId: p.userId, actorMembershipId: p.membershipId, organizationId: p.organizationId, entityType: 'customer-request-share', entityId: row.id, action: 'customer_request.shared', metadata: { requestId: id, companyId: p.companyId, membershipId } }, tx); return row; }); }
   async revokeShare(id: string, shareId: string, p: PortalPrincipal) { await this.shareAdmin(id, p); return this.prisma.$transaction(async tx => { if (!(await tx.customerRequestShare.updateMany({ where: { id: shareId, requestId: id, organizationId: p.organizationId, companyId: p.companyId, revokedAt: null }, data: { revokedAt: new Date(), revokedByUserId: p.userId } })).count) throw new NotFoundException('Share not found'); await this.audit.record({ actorId: p.userId, actorMembershipId: p.membershipId, organizationId: p.organizationId, entityType: 'customer-request-share', entityId: shareId, action: 'customer_request.share_revoked', metadata: { requestId: id, companyId: p.companyId } }, tx); return { success: true }; }); }
   async listInternal(q: RequestListDto, user: CurrentUserPayload) { const organizationId = getCurrentOrganizationId(user), page = q.page ?? 1, limit = q.limit ?? 20; if (q.companyId) await this.companyAccess.assertCompanyReadable(q.companyId, user); const where: Prisma.CustomerRequestWhereInput = { organizationId, status: q.status ?? { not: 'DRAFT' }, ...(q.companyId && { companyId: q.companyId }), ...(q.requestTypeId && { requestTypeId: q.requestTypeId }), ...(q.search && { OR: [{ trackingNumber: { contains: q.search, mode: 'insensitive' } }, { title: { contains: q.search, mode: 'insensitive' } }] }), ...(q.submittedFrom || q.submittedTo ? { submittedAt: { ...(q.submittedFrom && { gte: new Date(q.submittedFrom) }), ...(q.submittedTo && { lte: new Date(q.submittedTo) }) } } : {}) }; const include = { company: { select: { id: true, legalName: true, brandName: true } }, requestType: { select: { id: true, code: true, displayName: true } }, creator: { select: { id: true, fullName: true, email: true } } } as const; const [data, total] = await Promise.all([this.prisma.customerRequest.findMany({ where, include, orderBy: { submittedAt: 'desc' }, skip: (page - 1) * limit, take: limit }), this.prisma.customerRequest.count({ where })]); return { data, meta: this.meta(total, page, limit) }; }
   async internalDetail(id: string, user: CurrentUserPayload) { const row = await this.prisma.customerRequest.findFirst({ where: { id, organizationId: getCurrentOrganizationId(user), status: { not: 'DRAFT' } }, include: { company: { select: { id: true, legalName: true, brandName: true } }, requestType: true, formVersion: true, creator: { select: { id: true, fullName: true, email: true } }, histories: { orderBy: { createdAt: 'asc' } } } }); if (!row) throw new NotFoundException('Customer request not found'); await this.companyAccess.assertCompanyReadable(row.companyId, user); return { ...row, allowedTransitions: allowedCustomerRequestTransitions(row.status) }; }
-  async changeStatus(id: string, dto: UpdateRequestStatusDto, user: CurrentUserPayload) { const row = await this.internalDetail(id, user); assertCustomerRequestTransition(row.status, dto.status); const organizationId = getCurrentOrganizationId(user); return this.prisma.$transaction(async tx => { const changed = await tx.customerRequest.updateMany({ where: { id, organizationId, companyId: row.companyId, status: row.status, revision: dto.expectedRevision ?? row.revision }, data: { status: dto.status, revision: { increment: 1 }, closedAt: ['CLOSED', 'CANCELLED'].includes(dto.status) ? new Date() : null } }); if (changed.count !== 1) throw new ConflictException('Customer request status changed concurrently'); const updated = await tx.customerRequest.findUniqueOrThrow({ where: { id } }); await tx.customerRequestStatusHistory.create({ data: { organizationId, companyId: row.companyId, requestId: id, previousStatus: row.status, newStatus: dto.status, actorType: 'INTERNAL', actorId: user.userId, customerVisibleExplanation: dto.customerVisibleExplanation?.trim() || null, internalReason: dto.internalReason?.trim() || null } }); await this.audit.record({ actorId: user.userId, organizationId, entityType: 'customer-request', entityId: id, action: 'customer_request.status_changed', before: { status: row.status }, after: { status: dto.status }, metadata: { companyId: row.companyId, hasCustomerExplanation: !!dto.customerVisibleExplanation, hasInternalReason: !!dto.internalReason } }, tx); return updated; }); }
+  async changeStatus(id: string, dto: UpdateRequestStatusDto, user: CurrentUserPayload) {
+    const row = await this.internalDetail(id, user);
+    assertCustomerRequestTransition(row.status, dto.status);
+    if (['WAITING_FOR_CUSTOMER', 'RESOLVED'].includes(dto.status)) throw new BadRequestException('برای این تغییر وضعیت از درخواست اطلاعات تکمیلی یا اعلام نتیجه همراه پیام عمومی استفاده کنید');
+    const organizationId = getCurrentOrganizationId(user);
+    const event: RequestEventKind = dto.status === 'CLOSED' ? 'CLOSED' : dto.status === 'IN_PROGRESS' && row.status === 'RESOLVED' ? 'REOPENED' : 'STATUS_CHANGED';
+    const result = await this.prisma.$transaction(async tx => {
+      const changed = await tx.customerRequest.updateMany({ where: { id, organizationId, companyId: row.companyId, status: row.status, revision: dto.expectedRevision ?? row.revision }, data: { status: dto.status, revision: { increment: 1 }, closedAt: ['CLOSED', 'CANCELLED'].includes(dto.status) ? new Date() : null } });
+      if (changed.count !== 1) throw new ConflictException('Customer request status changed concurrently');
+      const updated = await tx.customerRequest.findUniqueOrThrow({ where: { id } });
+      await tx.customerRequestStatusHistory.create({ data: { organizationId, companyId: row.companyId, requestId: id, previousStatus: row.status, newStatus: dto.status, actorType: 'INTERNAL', actorId: user.userId, customerVisibleExplanation: dto.customerVisibleExplanation?.trim() || null, internalReason: dto.internalReason?.trim() || null } });
+      await this.audit.record({ actorId: user.userId, organizationId, entityType: 'customer-request', entityId: id, action: 'customer_request.status_changed', before: { status: row.status }, after: { status: dto.status }, metadata: { companyId: row.companyId } }, tx);
+      await this.events?.record(tx, updated, event, `status:${id}:${updated.revision}`, user.userId);
+      return updated;
+    });
+    await this.events?.emit(id, event, `status:${id}:${result.revision}`, user.userId);
+    return result;
+  }
   private availableTypeWhere(p: PortalPrincipal): Prisma.CustomerRequestTypeWhereInput { return { organizationId: p.organizationId, isEnabled: true, retiredAt: null, currentPublishedVersionId: { not: null }, OR: [{ availabilityPolicy: 'ALL_PORTAL_COMPANIES' }, { availabilityPolicy: 'SELECTED_COMPANIES', companyAvailability: { some: { companyId: p.companyId } } }] }; }
   private portalTypeSelect(): Prisma.CustomerRequestTypeSelect { return { id: true, code: true, displayName: true, description: true, presentation: true, displayOrder: true, currentPublishedVersion: { select: { id: true, version: true, schema: true } } }; }
   private async portalMutation(id: string, p: PortalPrincipal, ownOnly: boolean) { const row = await this.prisma.customerRequest.findFirst({ where: { id, organizationId: p.organizationId, companyId: p.companyId, ...(ownOnly && { creatorMembershipId: p.membershipId }) }, include: { formVersion: true } }); if (!row || (row.creatorMembershipId !== p.membershipId && p.role !== CustomerRole.CUSTOMER_ADMIN)) throw new NotFoundException('Customer request not found'); return row; }

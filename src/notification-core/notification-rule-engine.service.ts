@@ -54,7 +54,13 @@ export class NotificationRuleEngineService {
       if (policyContext && !this.policyEvaluator.evaluate(rule.conditions, policyContext).matches) continue
       matchedRules += 1
       for (const recipientRule of rule.recipientRules) {
-        const resolvedRecipientIds = await this.resolveRecipientIds(event, recipientRule, db)
+        let resolvedRecipientIds = await this.resolveRecipientIds(event, recipientRule, db)
+        if (event.aggregateType === 'CUSTOMER_REQUEST') {
+          // Generic CRM notification rules must never deliver request events to customer principals.
+          // Customer delivery is membership-scoped in the request notification adapter.
+          const eligible = await db.user.findMany({ where: { id: { in: resolvedRecipientIds }, isActive: true, principalType: 'INTERNAL', organizationMemberships: { some: { organizationId: event.organizationId, status: 'ACTIVE', organization: { status: 'ACTIVE' }, role: { isActive: true, permissions: { some: { permission: { action: 'customer-request:view', isActive: true } } } } } } }, select: { id: true } })
+          resolvedRecipientIds = eligible.map(user => user.id)
+        }
         // Ordinary rules avoid notifying the user who caused the event. A mandatory
         // organization rule is authoritative and must also apply when the actor is
         // the assignee (for example, a task created and assigned to oneself).

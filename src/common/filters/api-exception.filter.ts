@@ -140,7 +140,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     },
     requestId: string | null,
   ) {
+    const sensitiveAuthentication = /\/auth\/.*passkey|\/passkeys\//i.test(request.originalUrl || request.url);
     const error =
+      sensitiveAuthentication ? { name: 'AuthenticationError', message: 'Authentication request failed', stack: undefined } :
       exception instanceof Error
         ? {
             name: exception.name,
@@ -158,7 +160,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
       requestId,
       statusCode: normalized.statusCode,
       errorCode: normalized.code,
-      errorMessage: normalized.message,
+      errorMessage: sensitiveAuthentication ? 'Authentication request failed' : normalized.message,
       exception: error,
     };
 

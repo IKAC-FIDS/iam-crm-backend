@@ -1443,6 +1443,10 @@ model CustomerRequestTypeCompanyAvailability {
 }
 
 model CustomerRequest {
+  messages CustomerRequestMessage[]
+  messageFiles CustomerRequestMessageFile[]
+  conversationReads CustomerRequestRead[]
+  portalNotifications CustomerRequestNotification[]
   id                  String                              @id @default(uuid())
   organizationId      String
   organization        Organization                        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1490,6 +1494,84 @@ model CustomerRequest {
   @@index([organizationId, assignedToId, status])
   @@index([organizationId, responsibleTeamId, status])
   @@map("customer_requests")
+}
+
+model CustomerRequestMessage {
+  id String @id @default(uuid())
+  organizationId String
+  companyId String
+  requestId String
+  request CustomerRequest @relation(fields: [requestId, organizationId, companyId], references: [id, organizationId, companyId], onDelete: Cascade)
+  position BigInt @unique @default(autoincrement())
+  authorId String
+  membershipId String?
+  principalType String
+  authorName String
+  visibility String
+  body String
+  kind String @default("MESSAGE")
+  clientRequestId String
+  statusHistoryId String? @unique
+  createdAt DateTime @default(now())
+  files CustomerRequestMessageFile[]
+  @@unique([requestId, authorId, clientRequestId])
+  @@index([organizationId, companyId, requestId, visibility, position], map: "customer_request_messages_scope_idx")
+  @@map("customer_request_messages")
+}
+
+model CustomerRequestMessageFile {
+  id String @id @default(uuid())
+  organizationId String
+  companyId String
+  requestId String
+  request CustomerRequest @relation(fields: [requestId, organizationId, companyId], references: [id, organizationId, companyId], onDelete: Cascade)
+  messageId String?
+  message CustomerRequestMessage? @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  authorId String
+  membershipId String?
+  principalType String
+  name String
+  mimeType String
+  sizeBytes Int
+  objectKey String
+  storagePath String?
+  bucket String?
+  expiresAt DateTime
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([organizationId, companyId, requestId, messageId], map: "customer_request_message_files_request_idx")
+  @@index([expiresAt, messageId], map: "customer_request_message_files_expiry_idx")
+  @@map("customer_request_message_files")
+}
+
+model CustomerRequestRead {
+  id String @id @default(uuid())
+  organizationId String
+  companyId String
+  requestId String
+  request CustomerRequest @relation(fields: [requestId, organizationId, companyId], references: [id, organizationId, companyId], onDelete: Cascade)
+  membershipId String
+  position BigInt @default(0)
+  updatedAt DateTime @updatedAt
+  @@unique([requestId, membershipId])
+  @@map("customer_request_reads")
+}
+
+model CustomerRequestNotification {
+  id String @id @default(uuid())
+  organizationId String
+  companyId String
+  requestId String
+  request CustomerRequest @relation(fields: [requestId, organizationId, companyId], references: [id, organizationId, companyId], onDelete: Cascade)
+  membershipId String
+  eventKey String
+  kind String
+  readAt DateTime?
+  emailState String @default("PENDING")
+  createdAt DateTime @default(now())
+  @@unique([membershipId, eventKey])
+  @@index([organizationId, companyId, membershipId, readAt, createdAt], map: "customer_request_notifications_member_idx")
+  @@map("customer_request_notifications")
 }
 
 model CustomerRequestOperationalHistory {
