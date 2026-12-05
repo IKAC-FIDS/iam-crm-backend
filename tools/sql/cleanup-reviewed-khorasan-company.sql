@@ -65,6 +65,7 @@ DECLARE
   p record; a record; fk record; counterpart text; matches bigint; n bigint;
   deleted_people integer := 0; deleted_activities integer := 0; remapped_attendees integer := 0;
   normalized_code text;
+  identity_policy text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
     RAISE EXCEPTION 'A superuser/BYPASSRLS connection is required.';
@@ -100,8 +101,8 @@ BEGIN
 
   -- Preserve the selected meeting's participants and opportunity's contact by
   -- linking EXISTING people of the retained company. Never copy a source person.
-  -- Only a unique equal national code is sufficient; ambiguous/missing identity
-  -- requires review rather than silently dropping an attendee or contact.
+  -- Normally require a unique equal national code. The sole no-code exception
+  -- is the exact pair explicitly confirmed by the operator after dry-run review.
   FOR p IN
     SELECT person.* FROM people person WHERE person."companyId" = source_id AND (
       EXISTS (SELECT 1 FROM meeting_attendees ma WHERE ma."meetingId" = meeting_id AND ma."personId" = person.id)
@@ -109,14 +110,26 @@ BEGIN
     ) ORDER BY person.id
   LOOP
     normalized_code := NULLIF(btrim(translate(p."nationalCode", '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')), '');
-    IF normalized_code IS NULL THEN RAISE EXCEPTION 'Selected record references source person % without a national code; review participant/contact identity before deleting.', p.id; END IF;
-    SELECT count(*), min(id) INTO matches, counterpart FROM people
-    WHERE "companyId" = target_id AND NULLIF(btrim(translate("nationalCode", '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')), '') = normalized_code;
-    IF matches <> 1 THEN RAISE EXCEPTION 'Cannot preserve selected record contact %: expected one existing target person with matching national code, found %.', p.id, matches; END IF;
+    identity_policy := 'unique_equal_national_code';
+    IF p.id = '0343abce-0951-468d-869b-927f5110d40a' THEN
+      IF normalized_code IS NOT NULL OR btrim(p."fullName") IS DISTINCT FROM 'آقای متولی حقی' THEN
+        RAISE EXCEPTION 'Explicitly reviewed no-code source person changed; stop for identity review.';
+      END IF;
+      SELECT count(*), min(id) INTO matches, counterpart FROM people
+      WHERE id = '64dcf655-bafb-419f-82b5-86710a52f2b9' AND "companyId" = target_id AND btrim("fullName") = 'آقای متولی حقی';
+      IF matches <> 1 THEN RAISE EXCEPTION 'Explicitly approved target person is missing, renamed or no longer belongs to the retained company.'; END IF;
+      identity_policy := 'explicit_operator_approved_person_pair';
+      RAISE NOTICE 'APPROVED IDENTITY OVERRIDE % -> %', p.id, counterpart;
+    ELSE
+      IF normalized_code IS NULL THEN RAISE EXCEPTION 'Selected record references source person % without a national code; review participant/contact identity before deleting.', p.id; END IF;
+      SELECT count(*), min(id) INTO matches, counterpart FROM people
+      WHERE "companyId" = target_id AND NULLIF(btrim(translate("nationalCode", '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')), '') = normalized_code;
+      IF matches <> 1 THEN RAISE EXCEPTION 'Cannot preserve selected record contact %: expected one existing target person with matching national code, found %.', p.id, matches; END IF;
+    END IF;
     IF EXISTS (SELECT 1 FROM meeting_attendees WHERE "meetingId" = meeting_id AND "personId" = p.id) THEN
       PERFORM pg_temp.reviewed_audit('meeting', meeting_id, 'maintenance.reviewed_company.attendee_relinked',
         (SELECT to_jsonb(ma) FROM meeting_attendees ma WHERE ma."meetingId" = meeting_id AND ma."personId" = p.id),
-        jsonb_build_object('oldPersonId', p.id, 'existingTargetPersonId', counterpart, 'identityPolicy', 'unique_equal_national_code'));
+        jsonb_build_object('oldPersonId', p.id, 'existingTargetPersonId', counterpart, 'identityPolicy', identity_policy));
       IF EXISTS (SELECT 1 FROM meeting_attendees WHERE "meetingId" = meeting_id AND "personId" = counterpart) THEN
         DELETE FROM meeting_attendees WHERE "meetingId" = meeting_id AND "personId" = p.id;
       ELSE
@@ -126,6 +139,9 @@ BEGIN
       RAISE NOTICE 'PRESERVE SELECTED MEETING ATTENDEE % -> existing target person %', p.id, counterpart;
     END IF;
     IF p.id = opportunity_row->>'primaryContactId' THEN
+      PERFORM pg_temp.reviewed_audit('opportunity', opportunity_id, 'maintenance.reviewed_company.opportunity_contact_relinked',
+        jsonb_build_object('primaryContactId', p.id),
+        jsonb_build_object('oldPersonId', p.id, 'existingTargetPersonId', counterpart, 'identityPolicy', identity_policy));
       UPDATE opportunities SET "primaryContactId" = counterpart WHERE id = opportunity_id AND "primaryContactId" = p.id;
       RAISE NOTICE 'PRESERVE SELECTED OPPORTUNITY CONTACT % -> existing target person %', p.id, counterpart;
     END IF;
