@@ -7,10 +7,10 @@ The operator approved reviewing these five mappings on 2026-12-05:
 | 10101442993 | facbe413-8d73-41f4-bf84-de5fe6f9b31f | a8288009-5773-4b1b-a2a8-1bf411710b59 |
 | 10320311482 | 8f808d11-c0f9-40a7-84aa-d7e72b31bd74 | 27a0914f-9565-4cfd-88f8-c785d3d79ea7 |
 | 10380072865 | f8b646b7-1042-4000-887d-5276cfd091ea | e7e785c9-0b59-4c31-977b-9c3b9cfb1c17 |
-| 14006009520 | b027e3f9-c64f-455b-ab86-5491828577d2 | 44d79513-74e1-4c2b-a6bc-efbb73d78541 |
+| 14006009520 | 44d79513-74e1-4c2b-a6bc-efbb73d78541 | b027e3f9-c64f-455b-ab86-5491828577d2 |
 | 14012522699 | 29f0a7e3-1d69-459c-b715-396fb65e84b5 | 6fc510c5-df62-4ab1-81e3-9e6e73ae2ca6 |
 
-Organization: `00000000-0000-4000-8000-000000000001`. Insurance retains the active Tehran branch record and its legal name; the report does not rename it or turn it into a branch automatically.
+Organization: `00000000-0000-4000-8000-000000000001`. Insurance retains the active Tehran branch record and its legal name; the report does not rename it or turn it into a branch automatically. The operator subsequently reversed Postbank's survivor: retain the company WITH a logo (`44d79513...`), not the older no-logo company. The table and report now reflect that override. The other active pairs remain review-only and are not part of cleanup apply.
 
 `tools/sql/company-merge-dry-run.sql` starts a repeatable-read, read-only transaction and ends with ROLLBACK. It checks both IDs, tenant, national ID, survivor status, and exact group size before reporting each pair. A changed/missing record stops the report. It requires superuser/BYPASSRLS to avoid undercounting hidden relations.
 
