@@ -62,7 +62,7 @@ DECLARE
   meeting_id constant text := '2ba657c2-4780-4752-900f-cec2221b0a76';
   opportunity_id constant text := 'eaba9280-3966-4f96-8cc7-ef6e721cffe5';
   source_row jsonb; target_row jsonb; meeting_row jsonb; opportunity_row jsonb;
-  p record; a record; fk record; counterpart text; matches bigint; n bigint;
+  p record; activity_row record; fk record; counterpart text; matches bigint; n bigint;
   deleted_people integer := 0; deleted_activities integer := 0; remapped_attendees integer := 0;
   normalized_code text;
   identity_policy text;
@@ -169,11 +169,11 @@ BEGIN
     RAISE EXCEPTION 'Selected opportunity still has a contact outside the retained company; review required.';
   END IF;
 
-  FOR a IN SELECT * FROM activities WHERE "companyId" = source_id ORDER BY id LOOP
-    PERFORM pg_temp.assert_no_fk('activities'::regclass, a.id);
-    PERFORM pg_temp.assert_no_generic_refs(a.id, 'ACTIVITY');
-    PERFORM pg_temp.reviewed_audit('activity', a.id, 'maintenance.reviewed_company.activity_deleted', to_jsonb(a), jsonb_build_object('sourceCompanyId', source_id));
-    DELETE FROM activities WHERE id = a.id AND "companyId" = source_id;
+  FOR activity_row IN SELECT * FROM activities WHERE "companyId" = source_id ORDER BY id LOOP
+    PERFORM pg_temp.assert_no_fk('activities'::regclass, activity_row.id);
+    PERFORM pg_temp.assert_no_generic_refs(activity_row.id, 'ACTIVITY');
+    PERFORM pg_temp.reviewed_audit('activity', activity_row.id, 'maintenance.reviewed_company.activity_deleted', to_jsonb(activity_row), jsonb_build_object('sourceCompanyId', source_id));
+    DELETE FROM activities WHERE id = activity_row.id AND "companyId" = source_id;
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n <> 1 THEN RAISE EXCEPTION 'Activity deletion count mismatch.'; END IF;
     deleted_activities := deleted_activities + 1;
