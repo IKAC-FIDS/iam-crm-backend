@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { ArrayUnique, IsArray, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
+import { ArrayUnique, IsArray, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
 import { CompanyActivityStatus, CompanyOwnership, Priority } from '@prisma/client';
 import { IsApiDateString } from '../../common/validators/api-date-string.validator';
 import {
@@ -13,6 +13,7 @@ const normalizeDigits = (value: unknown) =>
     : value;
 const optionalInteger = ({ value }: { value: unknown }) => value === '' || value == null ? undefined : Number(normalizeDigits(value));
 const optionalText = ({ value }: { value: unknown }) => value === '' || value == null ? undefined : normalizeDigits(value);
+const requiredText = ({ value }: { value: unknown }) => normalizeDigits(value);
 
 export class CreateCompanyDto {
   @IsString()
@@ -84,8 +85,9 @@ export class CreateCompanyDto {
   @IsOptional() @Transform(optionalText) @IsString() @MaxLength(50)
   registrationNumber?: string;
 
-  @IsOptional() @Transform(optionalText) @IsString() @MaxLength(50)
-  nationalId?: string;
+  @Transform(requiredText) @IsString() @IsNotEmpty({ message: 'شناسه ملی شرکت الزامی است' })
+  @Matches(/^\d{11}$/, { message: 'شناسه ملی شرکت باید ۱۱ رقم باشد' })
+  nationalId: string;
 
   @IsOptional() @Transform(optionalText) @IsString() @MaxLength(50)
   economicCode?: string;
