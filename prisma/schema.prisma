@@ -1345,6 +1345,7 @@ model Company {
   @@index([organizationId, ownerId])
   @@index([organizationId, engagementStatus, nextReviewAt])
   @@index([organizationId, portalEnabled, archivedAt])
+  @@unique([organizationId, nationalId], map: "companies_organizationId_nationalId_key")
   @@map("companies")
 }
 

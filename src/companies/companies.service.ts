@@ -37,6 +37,7 @@ import { FindCompanyOptionsDto } from './dto/find-company-options.dto';
 import { isPhoneLikeSearch, normalizeCompanyPhone } from './company-phone.util';
 import { ProfileMediaService } from '../profile-media/profile-media.service';
 import { CompanyRegistryLookupService } from './company-registry-lookup.service';
+import { duplicateCompanyNationalId, normalizeCompanyNationalId, rethrowCompanyNationalIdConflict } from './company-national-id.util';
 import {
   UpdateCompanyEngagementDto,
   UpdateCompanyPinDto,
@@ -414,6 +415,8 @@ export class CompaniesService {
     if (user.role === UserRole.BOARDS) {
       throw new ForbiddenException('شما اجازه ایجاد شرکت را ندارید');
     }
+    const nationalId = normalizeCompanyNationalId(dto.nationalId);
+    if (await this.prisma.company.findFirst({ where: { organizationId: getCurrentOrganizationId(user), nationalId }, select: { id: true } })) duplicateCompanyNationalId();
 
     const {
       industryId,
@@ -465,6 +468,7 @@ export class CompaniesService {
         const created = await tx.company.create({
           data: {
             ...companyData,
+            nationalId,
             centralPhone: normalizeCompanyPhone(centralPhone),
             establishmentDate: establishmentDate
               ? parseApiDate(establishmentDate, 'establishmentDate')
@@ -494,14 +498,14 @@ export class CompaniesService {
       });
     } catch (error) {
       await this.quota.releaseReservation(reservation.reservationId);
-      throw error;
+      rethrowCompanyNationalIdConflict(error);
     }
     await this.quota.commitReservation(reservation.reservationId);
 
-    const registryImport = dto.nationalId
+    const registryImport = nationalId
       ? await this.companyRegistryLookup.importCachedPeople(
           company.id,
-          dto.nationalId,
+          nationalId,
           organizationId,
         )
       : { imported: 0, updated: 0 };
@@ -547,6 +551,11 @@ export class CompaniesService {
     const updateData: Prisma.CompanyUncheckedUpdateInput = {
       ...companyData,
     };
+    if (dto.nationalId !== undefined) {
+      const nationalId = normalizeCompanyNationalId(dto.nationalId);
+      if (await this.prisma.company.findFirst({ where: { organizationId: getCurrentOrganizationId(user), nationalId, id: { not: id } }, select: { id: true } })) duplicateCompanyNationalId();
+      updateData.nationalId = nationalId;
+    }
     if (establishmentDate !== undefined)
       updateData.establishmentDate = establishmentDate
         ? parseApiDate(establishmentDate, 'establishmentDate')
@@ -621,7 +630,7 @@ export class CompaniesService {
         where: { id },
         include: this.companySummaryInclude(),
       });
-    });
+    }).catch(rethrowCompanyNationalIdConflict);
 
     await this.audit.record({
       actorId: user.userId,
