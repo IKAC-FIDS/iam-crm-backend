@@ -14,6 +14,8 @@ The lead revision claim, company insert, converted lead marker and conversion au
 
 ## Permissions and deployment
 
+Registry-name replacement now requires a separate explicit confirmation in the transfer modal when normalized names differ (Arabic/Persian characters and whitespace normalized, no fuzzy identity matching). Rejecting or closing that confirmation discards the lookup and does not save/transfer anything. Accepting previews the registry name; persistence occurs only with final transfer. Backend requires the exact `acceptedRegistryLegalName` when names differ and rejects stale acceptance if the registry response changes. Lead `legalName` and `normalizedName` are updated inside the same company-creation/conversion transaction. Audit keeps the previous name and records the explicit replacement decision. This change requires backend + frontend deployment, no additional migration or repeat import.
+
 - `library:lead-bank:view`: list/search and industry choices.
 - `library:lead-bank:manage` + view: create/edit/delete READY entries.
 - `library:lead-bank:convert` + view: owner choices, lookup and conversion.

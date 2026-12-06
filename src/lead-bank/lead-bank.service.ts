@@ -103,6 +103,11 @@ export class LeadBankService {
     await this.validate({ legalName: row.legalName, nationalId: dto.nationalId, industryId: dto.industryId }, row.organizationId);
     const result = await this.registry.lookup(dto.nationalId, row.organizationId);
     const input = registryCompanyInput(result, dto.nationalId, dto.ownerId, dto.industryId);
+    const nameChanged = normalizeLeadName(row.legalName) !== normalizeLeadName(input.legalName);
+    if ((nameChanged && dto.acceptedRegistryLegalName !== input.legalName)
+      || (dto.acceptedRegistryLegalName !== undefined && dto.acceptedRegistryLegalName !== input.legalName)) {
+      throw new ConflictException({ code: 'LEAD_BANK_REGISTRY_NAME_CONFIRMATION_REQUIRED', message: 'نام ثبتی با نام سرنخ متفاوت است یا نتیجه استعلام تغییر کرده؛ دوباره استعلام و جایگزینی نام را تأیید کنید.' });
+    }
     const company = await this.companies.create(input, user, {
       before: async tx => {
         // Claim and conversion use the SAME transaction as company creation.
@@ -111,8 +116,8 @@ export class LeadBankService {
         if (!await tx.user.findFirst({ where: { id: dto.ownerId, ...tenantScope.activeMembership(user), isActive: true, principalType: 'INTERNAL' }, select: { id: true } })) throw new BadRequestException('مالک باید کاربر داخلی فعال همین سازمان باشد');
       },
       after: async (tx, companyId) => {
-        await tx.leadBankEntry.update({ where: { id }, data: { status: 'CONVERTED', nationalId: dto.nationalId, industryId: dto.industryId, companyId, convertedAt: new Date(), convertedById: user.userId } });
-        await this.audit.record({ actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.converted', before: row, after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName } }, tx);
+        await tx.leadBankEntry.update({ where: { id }, data: { status: 'CONVERTED', legalName: input.legalName, normalizedName: normalizeLeadName(input.legalName), nationalId: dto.nationalId, industryId: dto.industryId, companyId, convertedAt: new Date(), convertedById: user.userId } });
+        await this.audit.record({ actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.converted', before: row, after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName }, metadata: { registryNameReplacementConfirmed: nameChanged, previousLegalName: row.legalName, acceptedRegistryLegalName: dto.acceptedRegistryLegalName } }, tx);
       },
     });
     return { companyId: company.id, alreadyConverted: false };

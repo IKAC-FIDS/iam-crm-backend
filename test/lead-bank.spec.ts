@@ -12,7 +12,7 @@ const user: CurrentUserPayload = { userId: 'actor', role: 'ADMIN', email: 'test@
   tenantId: 'org-a', organizationId: 'org-a', userId: 'actor', membershipId: 'membership', tenantRole: 'ADMIN', permissions: [], platformAdmin: false, membershipStatus: 'active', resolutionSource: 'token-session',
 } };
 const row = { id: 'lead', organizationId: 'org-a', legalName: 'نام اولیه', nationalId: null, industryId: 'industry', revision: 1, status: 'READY', companyId: null };
-const convert = { expectedRevision: 1, nationalId: '01012345678', industryId: 'industry', ownerId: 'owner' };
+const convert = { expectedRevision: 1, nationalId: '01012345678', industryId: 'industry', ownerId: 'owner', acceptedRegistryLegalName: 'نام ثبتی' };
 function fixture() {
   const tx = { leadBankEntry: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue({}) }, user: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) } };
   const prisma = { leadBankEntry: { findFirst: jest.fn().mockResolvedValue({ ...row }) }, industry: { findUnique: jest.fn().mockResolvedValue({ id: 'industry' }) }, company: { findFirst: jest.fn().mockResolvedValue(null) } };
@@ -65,9 +65,25 @@ describe('Lead bank', () => {
     const f = fixture();
     await expect(f.service.convert('lead', convert, user)).resolves.toEqual({ companyId: 'new-company', alreadyConverted: false });
     expect(f.tx.leadBankEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'lead', organizationId: 'org-a', status: 'READY', revision: 1 } }));
-    expect(f.tx.leadBankEntry.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'CONVERTED', companyId: 'new-company', convertedById: 'actor' }) }));
+    expect(f.tx.leadBankEntry.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'CONVERTED', legalName: 'نام ثبتی', normalizedName: 'نام ثبتی', companyId: 'new-company', convertedById: 'actor' }) }));
     expect(f.audit.record.mock.calls[0][1]).toBe(f.tx);
     expect(f.tx.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ principalType: 'INTERNAL', isActive: true, organizationMemberships: { some: { organizationId: 'org-a', status: 'ACTIVE' } } }) }));
+  });
+  it('requires explicit acceptance of the exact registry name when names differ', async () => {
+    const f = fixture();
+    await expect(f.service.convert('lead', { ...convert, acceptedRegistryLegalName: undefined }, user)).rejects.toThrow(ConflictException);
+    expect(f.companies.create).not.toHaveBeenCalled();
+    expect(f.tx.leadBankEntry.update).not.toHaveBeenCalled();
+  });
+  it('rejects a stale acceptance if the provider name changes', async () => {
+    const f = fixture();
+    await expect(f.service.convert('lead', { ...convert, acceptedRegistryLegalName: 'نام قبلی استعلام' }, user)).rejects.toThrow(ConflictException);
+    expect(f.companies.create).not.toHaveBeenCalled();
+  });
+  it('does not require replacement acceptance for equivalent names', async () => {
+    const f = fixture();
+    f.prisma.leadBankEntry.findFirst.mockResolvedValue({ ...row, legalName: ' نام ثبتی ' });
+    await expect(f.service.convert('lead', { ...convert, acceptedRegistryLegalName: undefined }, user)).resolves.toMatchObject({ companyId: 'new-company' });
   });
   it('rejects a lost conversion claim before marking the lead converted', async () => {
     const f = fixture(); f.tx.leadBankEntry.updateMany.mockResolvedValue({ count: 0 });

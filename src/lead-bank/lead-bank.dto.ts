@@ -31,6 +31,8 @@ export class ConvertLeadBankDto extends LeadBankRevisionDto {
   @IsString() @Matches(/^\d{11}$/) nationalId: string;
   @IsUUID() ownerId: string;
   @IsUUID() industryId: string;
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(300)
+  acceptedRegistryLegalName?: string;
 }
 
 export class LeadBankLookupDto {
