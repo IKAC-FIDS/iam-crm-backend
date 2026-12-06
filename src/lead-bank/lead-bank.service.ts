@@ -1,0 +1,120 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditLogService } from '../audit-log/audit-log.service';
+import type { CurrentUserPayload } from '../common/decorators/current-user.decorator';
+import { getCurrentOrganizationId, tenantScope } from '../common/tenant/tenant-scope.util';
+import { CompaniesService } from '../companies/companies.service';
+import { CompanyRegistryLookupService } from '../companies/company-registry-lookup.service';
+import { duplicateCompanyNationalId } from '../companies/company-national-id.util';
+import { PrismaService } from '../prisma/prisma.service';
+import { ConvertLeadBankDto, LeadBankListDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
+import { normalizeLeadName, registryCompanyInput } from './lead-bank.util';
+
+@Injectable()
+export class LeadBankService {
+  constructor(private prisma: PrismaService, private audit: AuditLogService,
+    private companies: CompaniesService, private registry: CompanyRegistryLookupService) {}
+
+  async list(q: LeadBankListDto, user: CurrentUserPayload) {
+    const organizationId = getCurrentOrganizationId(user), page = q.page ?? 1, limit = q.limit ?? 20;
+    const where: Prisma.LeadBankEntryWhereInput = {
+      organizationId, status: q.status ?? 'READY', ...(q.industryId && { industryId: q.industryId }),
+      ...(q.search?.trim() && { OR: [
+        { normalizedName: { contains: normalizeLeadName(q.search) } },
+        { nationalId: { contains: q.search.trim() } },
+      ] }),
+    };
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.leadBankEntry.findMany({ where, include: { industry: { select: { id: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      this.prisma.leadBankEntry.count({ where }),
+    ]);
+    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit), hasNext: page * limit < total, hasPrevious: page > 1 } };
+  }
+
+  industries() { return this.prisma.industry.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }); }
+
+  owners(user: CurrentUserPayload) {
+    return this.prisma.user.findMany({ where: { ...tenantScope.activeMembership(user), isActive: true, principalType: 'INTERNAL' }, select: { id: true, fullName: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }] });
+  }
+
+  private async entry(id: string, user: CurrentUserPayload) {
+    const row = await this.prisma.leadBankEntry.findFirst({ where: { id, organizationId: getCurrentOrganizationId(user) } });
+    if (!row) throw new NotFoundException('سرنخ پیدا نشد');
+    return row;
+  }
+
+  private async validate(dto: SaveLeadBankDto, org: string) {
+    if (!await this.prisma.industry.findUnique({ where: { id: dto.industryId }, select: { id: true } })) throw new BadRequestException('صنعت معتبر را از فهرست انتخاب کنید');
+    if (dto.nationalId && await this.prisma.company.findFirst({ where: { organizationId: org, nationalId: dto.nationalId }, select: { id: true } })) duplicateCompanyNationalId();
+  }
+
+  private conflict(): never { throw new ConflictException('سرنخ تغییر کرده یا قبلاً منتقل شده است؛ فهرست را تازه‌سازی کنید'); }
+  private rethrow(error: unknown): never {
+    if ((error as { code?: string })?.code === 'P2002') throw new ConflictException('سرنخی با این شناسه ملی قبلاً در بانک ثبت شده است');
+    throw error;
+  }
+
+  async create(dto: SaveLeadBankDto, user: CurrentUserPayload) {
+    const organizationId = getCurrentOrganizationId(user);
+    await this.validate(dto, organizationId);
+    try { return await this.prisma.$transaction(async tx => {
+      const row = await tx.leadBankEntry.create({ data: { organizationId, legalName: dto.legalName, normalizedName: normalizeLeadName(dto.legalName), nationalId: dto.nationalId || null, industryId: dto.industryId, createdById: user.userId } });
+      await this.audit.record({ actorId: user.userId, organizationId, entityType: 'lead-bank', entityId: row.id, action: 'lead_bank.created', after: row }, tx);
+      return row;
+    }); } catch (error) { this.rethrow(error); }
+  }
+
+  async update(id: string, dto: UpdateLeadBankDto, user: CurrentUserPayload) {
+    const before = await this.entry(id, user);
+    await this.validate(dto, before.organizationId);
+    try { return await this.prisma.$transaction(async tx => {
+      const changed = await tx.leadBankEntry.updateMany({ where: { id, organizationId: before.organizationId, status: 'READY', revision: dto.expectedRevision }, data: { legalName: dto.legalName, normalizedName: normalizeLeadName(dto.legalName), nationalId: dto.nationalId || null, industryId: dto.industryId, revision: { increment: 1 } } });
+      if (changed.count !== 1) this.conflict();
+      const after = await tx.leadBankEntry.findUniqueOrThrow({ where: { id } });
+      await this.audit.record({ actorId: user.userId, organizationId: before.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.updated', before, after }, tx);
+      return after;
+    }); } catch (error) { this.rethrow(error); }
+  }
+
+  async remove(id: string, expectedRevision: number, user: CurrentUserPayload) {
+    const before = await this.entry(id, user);
+    return this.prisma.$transaction(async tx => {
+      const removed = await tx.leadBankEntry.deleteMany({ where: { id, organizationId: before.organizationId, status: 'READY', revision: expectedRevision } });
+      if (removed.count !== 1) this.conflict();
+      await this.audit.record({ actorId: user.userId, organizationId: before.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.deleted', before }, tx);
+      return { deleted: true };
+    });
+  }
+
+  async lookup(id: string, nationalId: string, user: CurrentUserPayload) {
+    const row = await this.entry(id, user);
+    if (row.status !== 'READY') this.conflict();
+    return this.registry.lookup(nationalId, row.organizationId);
+  }
+
+  async convert(id: string, dto: ConvertLeadBankDto, user: CurrentUserPayload) {
+    const row = await this.entry(id, user);
+    // Safe replay after post-commit network/import/audit failure. Never create twice.
+    if (row.status === 'CONVERTED') {
+      if (row.nationalId !== dto.nationalId) this.conflict();
+      return { companyId: row.companyId, alreadyConverted: true };
+    }
+    if (row.revision !== dto.expectedRevision) this.conflict();
+    await this.validate({ legalName: row.legalName, nationalId: dto.nationalId, industryId: dto.industryId }, row.organizationId);
+    const result = await this.registry.lookup(dto.nationalId, row.organizationId);
+    const input = registryCompanyInput(result, dto.nationalId, dto.ownerId, dto.industryId);
+    const company = await this.companies.create(input, user, {
+      before: async tx => {
+        // Claim and conversion use the SAME transaction as company creation.
+        const claimed = await tx.leadBankEntry.updateMany({ where: { id, organizationId: row.organizationId, status: 'READY', revision: dto.expectedRevision }, data: { revision: { increment: 1 } } });
+        if (claimed.count !== 1) this.conflict();
+        if (!await tx.user.findFirst({ where: { id: dto.ownerId, ...tenantScope.activeMembership(user), isActive: true, principalType: 'INTERNAL' }, select: { id: true } })) throw new BadRequestException('مالک باید کاربر داخلی فعال همین سازمان باشد');
+      },
+      after: async (tx, companyId) => {
+        await tx.leadBankEntry.update({ where: { id }, data: { status: 'CONVERTED', nationalId: dto.nationalId, industryId: dto.industryId, companyId, convertedAt: new Date(), convertedById: user.userId } });
+        await this.audit.record({ actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.converted', before: row, after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName } }, tx);
+      },
+    });
+    return { companyId: company.id, alreadyConverted: false };
+  }
+}

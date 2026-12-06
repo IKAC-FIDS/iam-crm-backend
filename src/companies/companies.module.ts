@@ -24,6 +24,6 @@ import { CompanyRegistryLookupService } from './company-registry-lookup.service'
     CompanyLegalDocumentsController,
     CompanyOverviewController,
   ],
-  exports: [CompaniesService, CompanyOverviewService],
+  exports: [CompaniesService, CompanyOverviewService, CompanyRegistryLookupService],
 })
 export class CompaniesModule {}

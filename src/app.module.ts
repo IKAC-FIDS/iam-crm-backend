@@ -58,9 +58,11 @@ import { CollaborationModule } from "./collaboration/collaboration.module";
 import { PortalAuthModule } from "./portal-auth/portal-auth.module";
 import { CustomerUsersModule } from "./customer-users/customer-users.module";
 import { CustomerRequestsModule } from "./customer-requests/customer-requests.module";
+import { LeadBankModule } from "./lead-bank/lead-bank.module";
 
 @Module({
   imports: [
+    LeadBankModule,
     NotificationCoreModule,
     ConfigModule.forRoot({
       isGlobal: true,

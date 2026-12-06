@@ -411,7 +411,10 @@ export class CompaniesService {
     };
   }
 
-  async create(dto: CreateCompanyDto, user: CurrentUserPayload) {
+  async create(dto: CreateCompanyDto, user: CurrentUserPayload, lifecycle?: {
+    before: (tx: Prisma.TransactionClient) => Promise<void>;
+    after: (tx: Prisma.TransactionClient, companyId: string) => Promise<void>;
+  }) {
     if (user.role === UserRole.BOARDS) {
       throw new ForbiddenException('شما اجازه ایجاد شرکت را ندارید');
     }
@@ -465,6 +468,7 @@ export class CompaniesService {
     let company;
     try {
       company = await this.prisma.$transaction(async (tx) => {
+        await lifecycle?.before(tx);
         const created = await tx.company.create({
           data: {
             ...companyData,
@@ -491,6 +495,7 @@ export class CompaniesService {
           parentCompanyIds ?? [],
           subsidiaryCompanyIds ?? [],
         );
+        await lifecycle?.after(tx, created.id);
         return tx.company.findUniqueOrThrow({
           where: { id: created.id },
           include: this.companySummaryInclude(),

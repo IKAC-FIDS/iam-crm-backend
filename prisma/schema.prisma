@@ -786,6 +786,7 @@ model Team {
 }
 
 model Organization {
+  bankLeads LeadBankEntry[]
   id String @id @default(uuid())
 
   code String @unique
@@ -1222,7 +1223,38 @@ model RefreshSession {
 // Company
 // ============================================================
 
+model LeadBankEntry {
+  id String @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  legalName String
+  normalizedName String
+  nationalId String?
+  industryId String
+  industry Industry @relation(fields: [industryId], references: [id], onDelete: Restrict)
+  originalActivityGroup String?
+  importKey String?
+  sourceRow Int?
+  status String @default("READY")
+  revision Int @default(1)
+  companyId String?
+  company Company? @relation(fields: [companyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  convertedAt DateTime?
+  convertedById String?
+  createdById String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, nationalId])
+  @@unique([organizationId, importKey])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, normalizedName])
+  @@index([companyId, organizationId])
+  @@map("lead_bank_entries")
+}
+
 model Company {
+  bankLeads LeadBankEntry[]
   id       String @id @default(uuid())
   leadCode String @unique @default(uuid())
 
@@ -3301,6 +3333,7 @@ model AuditRetentionPolicy {
 // ============================================================
 
 model Industry {
+  bankLeads LeadBankEntry[]
   id          String   @id @default(uuid())
   name        String   @unique
   description String?
