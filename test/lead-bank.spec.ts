@@ -4,9 +4,9 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { CurrentUserPayload } from '../src/common/decorators/current-user.decorator';
 import { LeadBankController } from '../src/lead-bank/lead-bank.controller';
-import { ConvertLeadBankDto, SaveLeadBankDto } from '../src/lead-bank/lead-bank.dto';
+import { ConvertLeadBankDto, SaveLeadBankDto, UpdateLeadBankDto } from '../src/lead-bank/lead-bank.dto';
 import { LeadBankService } from '../src/lead-bank/lead-bank.service';
-import { normalizeLeadName, registryCompanyInput } from '../src/lead-bank/lead-bank.util';
+import { normalizeLeadDuplicateName, normalizeLeadName, registryCompanyInput } from '../src/lead-bank/lead-bank.util';
 
 const user: CurrentUserPayload = { userId: 'actor', role: 'ADMIN', email: 'test@example.test', tenantContext: {
   tenantId: 'org-a', organizationId: 'org-a', userId: 'actor', membershipId: 'membership', tenantRole: 'ADMIN', permissions: [], platformAdmin: false, membershipStatus: 'active', resolutionSource: 'token-session',
@@ -14,8 +14,8 @@ const user: CurrentUserPayload = { userId: 'actor', role: 'ADMIN', email: 'test@
 const row = { id: 'lead', organizationId: 'org-a', legalName: 'نام اولیه', nationalId: null, industryId: 'industry', revision: 1, status: 'READY', companyId: null };
 const convert = { expectedRevision: 1, nationalId: '01012345678', industryId: 'industry', ownerId: 'owner', acceptedRegistryLegalName: 'نام ثبتی' };
 function fixture() {
-  const tx = { leadBankEntry: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue({}) }, user: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) } };
-  const prisma = { leadBankEntry: { findFirst: jest.fn().mockResolvedValue({ ...row }) }, industry: { findUnique: jest.fn().mockResolvedValue({ id: 'industry' }) }, company: { findFirst: jest.fn().mockResolvedValue(null) } };
+  const tx = { $queryRaw: jest.fn().mockResolvedValue([{ nameExists: false, nationalIdExists: false }]), leadBankEntry: { create: jest.fn().mockResolvedValue({ ...row }), updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue({}) }, user: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) } };
+  const prisma = { $transaction: jest.fn().mockImplementation(callback => callback(tx)), leadBankEntry: { findFirst: jest.fn().mockResolvedValue({ ...row }) }, industry: { findUnique: jest.fn().mockResolvedValue({ id: 'industry' }) }, company: { findFirst: jest.fn().mockResolvedValue(null) } };
   const registry = { lookup: jest.fn().mockResolvedValue({ nationalId: convert.nationalId, legalName: 'نام ثبتی', communications: [], people: [], licenses: [] }) };
   const companies = { create: jest.fn(async (_input, _user, lifecycle) => { await lifecycle.before(tx); await lifecycle.after(tx, 'new-company'); return { id: 'new-company' }; }) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -27,9 +27,40 @@ describe('Lead bank', () => {
   it('normalizes Arabic/Persian characters and zero-width spacing for searching', () => {
     expect(normalizeLeadName('  شركت\u200cكيان  ')).toBe('شرکت کیان');
   });
-  it('keeps national ID optional for raw leads but requires industry', async () => {
-    const errors = await validate(plainToInstance(SaveLeadBankDto, { legalName: 'سرنخ', nationalId: null }));
-    expect(errors.map(e => e.property)).toEqual(['industryId']);
+  it('requires name, national ID and industry for new leads', async () => {
+    const errors = await validate(plainToInstance(SaveLeadBankDto, {}));
+    expect(errors.map(e => e.property)).toEqual(expect.arrayContaining(['legalName', 'nationalId', 'industryId']));
+    expect(() => plainToInstance(SaveLeadBankDto, { legalName: 'سرنخ', nationalId: null })).toThrow(BadRequestException);
+    const blankName = await validate(plainToInstance(SaveLeadBankDto, { legalName: '  ', nationalId: '01012345678' }));
+    expect(blankName.some(e => e.property === 'legalName')).toBe(true);
+  });
+  it('preserves the ability to edit legacy leads with no national ID', async () => {
+    const errors = await validate(plainToInstance(UpdateLeadBankDto, { legalName: 'سرنخ', nationalId: null, expectedRevision: 1, industryId: 'a54ae777-d253-4b5b-93bb-c7c472e1dac8' }));
+    expect(errors).toHaveLength(0);
+  });
+  it('normalizes duplicate-name spacing, digits, Arabic letters and company prefix without fuzzy matching', () => {
+    expect(normalizeLeadDuplicateName(' شركت كيان\u200c۲ ')).toBe(normalizeLeadDuplicateName('کیان 2'));
+    expect(normalizeLeadDuplicateName('بیمه اتکایی امین')).not.toBe(normalizeLeadDuplicateName('بیمه اتکایی سامان'));
+  });
+  it.each([{ nameExists: true, nationalIdExists: false }, { nameExists: false, nationalIdExists: true }])('rejects new leads matching an existing name or ID: %p', async duplicates => {
+    const f = fixture(); f.tx.$queryRaw.mockResolvedValue([duplicates]);
+    await expect(f.service.create({ legalName: 'شرکت نمونه', nationalId: convert.nationalId, industryId: 'industry' }, user)).rejects.toThrow(ConflictException);
+    expect(f.tx.leadBankEntry.create).not.toHaveBeenCalled();
+    expect(f.audit.record).not.toHaveBeenCalled();
+    expect(f.tx.$queryRaw.mock.calls[0].slice(1)).toEqual(['org-a', 'org-a', 'نمونه', convert.nationalId]);
+    const sql = f.tx.$queryRaw.mock.calls[0][0].join('');
+    expect(sql).toContain('FROM companies'); expect(sql).toContain('FROM lead_bank_entries');
+    expect(sql).not.toContain('archivedAt'); expect(sql).not.toContain('status =');
+  });
+  it('creates only after serializable duplicate checks and normalizes national-ID digits', async () => {
+    const f = fixture();
+    await f.service.create({ legalName: ' شرکت نمونه ', nationalId: '۰۱۰۱۲۳۴۵۶۷۸', industryId: 'industry' }, user);
+    expect(f.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+    expect(f.tx.leadBankEntry.create).toHaveBeenCalledWith({ data: expect.objectContaining({ legalName: 'شرکت نمونه', nationalId: '01012345678', organizationId: 'org-a' }) });
+  });
+  it('returns a safe conflict on a simultaneous registration serialization failure', async () => {
+    const f = fixture(); f.prisma.$transaction.mockRejectedValue({ code: 'P2034' });
+    await expect(f.service.create({ legalName: 'نمونه', nationalId: convert.nationalId, industryId: 'industry' }, user)).rejects.toThrow(ConflictException);
   });
   it('requires national ID and owner on conversion and preserves leading zeros', async () => {
     const dto = plainToInstance(ConvertLeadBankDto, { ...convert, nationalId: '۰۱۰۱۲۳۴۵۶۷۸', ownerId: undefined });

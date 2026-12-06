@@ -5,10 +5,10 @@ import type { CurrentUserPayload } from '../common/decorators/current-user.decor
 import { getCurrentOrganizationId, tenantScope } from '../common/tenant/tenant-scope.util';
 import { CompaniesService } from '../companies/companies.service';
 import { CompanyRegistryLookupService } from '../companies/company-registry-lookup.service';
-import { duplicateCompanyNationalId } from '../companies/company-national-id.util';
+import { duplicateCompanyNationalId, normalizeCompanyNationalId } from '../companies/company-national-id.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConvertLeadBankDto, LeadBankListDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
-import { normalizeLeadName, registryCompanyInput } from './lead-bank.util';
+import { normalizeLeadDuplicateName, normalizeLeadName, registryCompanyInput } from './lead-bank.util';
 
 @Injectable()
 export class LeadBankService {
@@ -43,7 +43,7 @@ export class LeadBankService {
     return row;
   }
 
-  private async validate(dto: SaveLeadBankDto, org: string) {
+  private async validate(dto: { industryId: string; nationalId?: string | null; legalName: string }, org: string) {
     if (!await this.prisma.industry.findUnique({ where: { id: dto.industryId }, select: { id: true } })) throw new BadRequestException('صنعت معتبر را از فهرست انتخاب کنید');
     if (dto.nationalId && await this.prisma.company.findFirst({ where: { organizationId: org, nationalId: dto.nationalId }, select: { id: true } })) duplicateCompanyNationalId();
   }
@@ -51,17 +51,42 @@ export class LeadBankService {
   private conflict(): never { throw new ConflictException('سرنخ تغییر کرده یا قبلاً منتقل شده است؛ فهرست را تازه‌سازی کنید'); }
   private rethrow(error: unknown): never {
     if ((error as { code?: string })?.code === 'P2002') throw new ConflictException('سرنخی با این شناسه ملی قبلاً در بانک ثبت شده است');
+    if ((error as { code?: string })?.code === 'P2034') throw new ConflictException('ثبت هم‌زمان اطلاعات رخ داده است؛ دوباره تلاش کنید تا تکراری‌بودن سرنخ بررسی شود');
     throw error;
   }
 
   async create(dto: SaveLeadBankDto, user: CurrentUserPayload) {
     const organizationId = getCurrentOrganizationId(user);
-    await this.validate(dto, organizationId);
+    const nationalId = normalizeCompanyNationalId(dto.nationalId);
+    const legalName = dto.legalName?.trim();
+    const nameKey = legalName && normalizeLeadDuplicateName(legalName);
+    if (!nameKey) throw new BadRequestException('نام معتبر شرکت الزامی است');
+    await this.validate({ ...dto, nationalId }, organizationId);
     try { return await this.prisma.$transaction(async tx => {
-      const row = await tx.leadBankEntry.create({ data: { organizationId, legalName: dto.legalName, normalizedName: normalizeLeadName(dto.legalName), nationalId: dto.nationalId || null, industryId: dto.industryId, createdById: user.userId } });
+      // Include READY/CONVERTED bank entries and active/archived companies.
+      // SERIALIZABLE prevents two simultaneous API registrations from both
+      // passing the name predicate. Legacy duplicate names remain untouched.
+      const [duplicates] = await tx.$queryRaw<{ nameExists: boolean; nationalIdExists: boolean }[]>`
+        WITH candidates AS (
+          SELECT "legalName", "nationalId" FROM companies WHERE "organizationId" = ${organizationId}
+          UNION ALL
+          SELECT "legalName", "nationalId" FROM lead_bank_entries WHERE "organizationId" = ${organizationId}
+        )
+        SELECT EXISTS (
+          SELECT 1 FROM candidates WHERE regexp_replace(
+            regexp_replace(lower(translate(normalize("legalName", NFKC),
+              'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', 'یک01234567890123456789')), '[^[:alnum:]]', '', 'g'),
+            '^شرکت', '') = ${nameKey}
+        ) AS "nameExists", EXISTS (
+          SELECT 1 FROM candidates WHERE btrim(translate("nationalId", '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')) = ${nationalId}
+        ) AS "nationalIdExists"
+      `;
+      if (duplicates.nationalIdExists) throw new ConflictException({ code: 'LEAD_BANK_NATIONAL_ID_EXISTS', field: 'nationalId', message: 'این شناسه ملی قبلاً در بانک سرنخ‌ها یا شرکت‌های سازمان ثبت شده است' });
+      if (duplicates.nameExists) throw new ConflictException({ code: 'LEAD_BANK_NAME_EXISTS', field: 'legalName', message: 'این نام قبلاً در بانک سرنخ‌ها یا شرکت‌های سازمان ثبت شده است' });
+      const row = await tx.leadBankEntry.create({ data: { organizationId, legalName, normalizedName: normalizeLeadName(legalName), nationalId, industryId: dto.industryId, createdById: user.userId } });
       await this.audit.record({ actorId: user.userId, organizationId, entityType: 'lead-bank', entityId: row.id, action: 'lead_bank.created', after: row }, tx);
       return row;
-    }); } catch (error) { this.rethrow(error); }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); } catch (error) { this.rethrow(error); }
   }
 
   async update(id: string, dto: UpdateLeadBankDto, user: CurrentUserPayload) {

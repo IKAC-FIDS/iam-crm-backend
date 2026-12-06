@@ -8,6 +8,13 @@ export function normalizeLeadName(value: string) {
     .replace(/(?:\s|\u200c|\u200d|\u200e|\u200f)+/g, ' ').trim().toLowerCase();
 }
 
+export function normalizeLeadDuplicateName(value: string) {
+  return normalizeLeadName(value)
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[^\p{L}\p{N}]/gu, '').replace(/^شرکت/, '');
+}
+
 // Only registry-owned, validated company fields are copied. Never trust a client
 // supplied registry response or overwrite an already existing company's owner.
 export function registryCompanyInput(result: CompanyRegistryLookupResult, nationalId: string, ownerId: string, industryId: string): CreateCompanyDto {

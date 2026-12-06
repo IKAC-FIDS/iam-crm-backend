@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { normalizeCompanyNationalId } from '../companies/company-national-id.util';
+import { OmitType } from '@nestjs/mapped-types';
 
 export class LeadBankListDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
@@ -13,12 +14,16 @@ export class LeadBankListDto {
 export class SaveLeadBankDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString() @IsNotEmpty() @MaxLength(300) legalName: string;
-  @IsOptional() @Transform(({ value }) => value === '' || value == null ? null : normalizeCompanyNationalId(value))
-  @IsString() @Matches(/^\d{11}$/) nationalId?: string | null;
+  @Transform(({ value }) => normalizeCompanyNationalId(value))
+  @IsString() @IsNotEmpty({ message: 'شناسه ملی سرنخ الزامی است' })
+  @Matches(/^\d{11}$/, { message: 'شناسه ملی باید ۱۱ رقم باشد' }) nationalId: string;
   @IsUUID() industryId: string;
 }
 
-export class UpdateLeadBankDto extends SaveLeadBankDto {
+export class UpdateLeadBankDto extends OmitType(SaveLeadBankDto, ['nationalId'] as const) {
+  // Legacy imported leads may lack an ID; editing must not force a guessed ID.
+  @IsOptional() @Transform(({ value }) => value === '' || value == null ? null : normalizeCompanyNationalId(value))
+  @IsString() @Matches(/^\d{11}$/) nationalId?: string | null;
   @IsInt() @Min(1) expectedRevision: number;
 }
 
