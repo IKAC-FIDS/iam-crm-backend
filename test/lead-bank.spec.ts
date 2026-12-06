@@ -14,7 +14,7 @@ const user: CurrentUserPayload = { userId: 'actor', role: 'ADMIN', email: 'test@
 const row = { id: 'lead', organizationId: 'org-a', legalName: 'نام اولیه', nationalId: null, industryId: 'industry', revision: 1, status: 'READY', companyId: null };
 const convert = { expectedRevision: 1, nationalId: '01012345678', industryId: 'industry', ownerId: 'owner', acceptedRegistryLegalName: 'نام ثبتی' };
 function fixture() {
-  const tx = { $queryRaw: jest.fn().mockResolvedValue([{ nameExists: false, nationalIdExists: false }]), leadBankEntry: { create: jest.fn().mockResolvedValue({ ...row }), updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue({}) }, user: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) } };
+  const tx = { team: { findFirst: jest.fn().mockResolvedValue({ id: 'team' }) }, $queryRaw: jest.fn().mockResolvedValue([{ nameExists: false, nationalIdExists: false }]), leadBankEntry: { create: jest.fn().mockResolvedValue({ ...row }), updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue({}) }, user: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) } };
   const prisma = { $transaction: jest.fn().mockImplementation(callback => callback(tx)), leadBankEntry: { findFirst: jest.fn().mockResolvedValue({ ...row }) }, industry: { findUnique: jest.fn().mockResolvedValue({ id: 'industry' }) }, company: { findFirst: jest.fn().mockResolvedValue(null) } };
   const registry = { lookup: jest.fn().mockResolvedValue({ nationalId: convert.nationalId, legalName: 'نام ثبتی', communications: [], people: [], licenses: [] }) };
   const companies = { create: jest.fn(async (_input, _user, lifecycle) => { await lifecycle.before(tx); await lifecycle.after(tx, 'new-company'); return { id: 'new-company' }; }) };
@@ -135,5 +135,33 @@ describe('Lead bank', () => {
     const permissions = Reflect.getMetadata('permissions', LeadBankController.prototype.convert);
     expect(JSON.stringify(permissions)).toContain('library:lead-bank:convert');
     expect(JSON.stringify(permissions)).toContain('library:lead-bank:view');
+  });
+  it('resolves self assignment only to the acting user', async () => {
+    const f = fixture();
+    await expect(f.service.convert('lead', { ...convert, assignmentScope: 'SELF', ownerId: user.userId }, user)).resolves.toMatchObject({ companyId: 'new-company' });
+    expect(f.companies.create.mock.calls[0][0]).toMatchObject({ ownerId: user.userId });
+    const invalid = fixture();
+    await expect(invalid.service.convert('lead', { ...convert, assignmentScope: 'SELF' }, user)).rejects.toThrow(BadRequestException);
+    expect(invalid.companies.create).not.toHaveBeenCalled();
+  });
+  it('requires a team for team assignment and disallows one for organization assignment', async () => {
+    const f = fixture();
+    await expect(f.service.convert('lead', { ...convert, assignmentScope: 'TEAM' }, user)).rejects.toThrow(BadRequestException);
+    await expect(f.service.convert('lead', { ...convert, assignmentScope: 'ORGANIZATION', teamId: 'team' }, user)).rejects.toThrow(BadRequestException);
+    expect(f.registry.lookup).not.toHaveBeenCalled();
+  });
+  it('validates active team and tenant membership before assigning a company', async () => {
+    const f = fixture();
+    await f.service.convert('lead', { ...convert, assignmentScope: 'TEAM', teamId: 'team' }, user);
+    expect(f.tx.team.findFirst).toHaveBeenCalledWith({ where: { id: 'team', organizationId: 'org-a', isActive: true }, select: { id: true } });
+    expect(f.tx.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ organizationMemberships: { some: { organizationId: 'org-a', status: 'ACTIVE', teamId: 'team' } } }) }));
+  });
+  it('rejects inactive/foreign teams and users outside the selected team', async () => {
+    const inactive = fixture(); inactive.tx.team.findFirst.mockResolvedValue(null);
+    await expect(inactive.service.convert('lead', { ...convert, assignmentScope: 'TEAM', teamId: 'foreign-team' }, user)).rejects.toThrow(BadRequestException);
+    expect(inactive.tx.leadBankEntry.update).not.toHaveBeenCalled();
+    const nonmember = fixture(); nonmember.tx.user.findFirst.mockResolvedValue(null);
+    await expect(nonmember.service.convert('lead', { ...convert, assignmentScope: 'TEAM', teamId: 'team' }, user)).rejects.toThrow(BadRequestException);
+    expect(nonmember.tx.leadBankEntry.update).not.toHaveBeenCalled();
   });
 });

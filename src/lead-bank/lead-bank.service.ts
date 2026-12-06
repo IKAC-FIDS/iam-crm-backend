@@ -7,7 +7,7 @@ import { CompaniesService } from '../companies/companies.service';
 import { CompanyRegistryLookupService } from '../companies/company-registry-lookup.service';
 import { duplicateCompanyNationalId, normalizeCompanyNationalId } from '../companies/company-national-id.util';
 import { PrismaService } from '../prisma/prisma.service';
-import { ConvertLeadBankDto, LeadBankListDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
+import { ConvertLeadBankDto, LeadBankAssignmentOptionsDto, LeadBankListDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
 import { normalizeLeadDuplicateName, normalizeLeadName, registryCompanyInput } from './lead-bank.util';
 
 @Injectable()
@@ -35,6 +35,21 @@ export class LeadBankService {
 
   owners(user: CurrentUserPayload) {
     return this.prisma.user.findMany({ where: { ...tenantScope.activeMembership(user), isActive: true, principalType: 'INTERNAL' }, select: { id: true, fullName: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }] });
+  }
+
+  async assignmentTeams(q: LeadBankAssignmentOptionsDto, user: CurrentUserPayload) {
+    const page = q.page ?? 1, limit = q.limit ?? 20;
+    const where: Prisma.TeamWhereInput = { organizationId: getCurrentOrganizationId(user), isActive: true, ...(q.search?.trim() && { name: { contains: q.search.trim(), mode: 'insensitive' } }) };
+    const [rows, total] = await Promise.all([this.prisma.team.findMany({ where, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }), this.prisma.team.count({ where })]);
+    return { data: rows.map(row => ({ id: row.id, label: row.name })), meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+  }
+
+  async assignmentOwners(q: LeadBankAssignmentOptionsDto, user: CurrentUserPayload) {
+    const organizationId = getCurrentOrganizationId(user), page = q.page ?? 1, limit = q.limit ?? 20;
+    if (q.teamId && !await this.prisma.team.findFirst({ where: { id: q.teamId, organizationId, isActive: true }, select: { id: true } })) throw new BadRequestException('تیم فعال همین سازمان را انتخاب کنید');
+    const where: Prisma.UserWhereInput = { isActive: true, principalType: 'INTERNAL', organizationMemberships: { some: { organizationId, status: 'ACTIVE', ...(q.teamId && { teamId: q.teamId }) } }, ...(q.search?.trim() && { fullName: { contains: q.search.trim(), mode: 'insensitive' } }) };
+    const [rows, total] = await Promise.all([this.prisma.user.findMany({ where, select: { id: true, fullName: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }), this.prisma.user.count({ where })]);
+    return { data: rows.map(row => ({ id: row.id, label: row.fullName })), meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
   private async entry(id: string, user: CurrentUserPayload) {
@@ -125,6 +140,10 @@ export class LeadBankService {
       return { companyId: row.companyId, alreadyConverted: true };
     }
     if (row.revision !== dto.expectedRevision) this.conflict();
+    const assignmentScope = dto.assignmentScope ?? 'ORGANIZATION';
+    if (assignmentScope === 'SELF' && (dto.ownerId !== user.userId || dto.teamId)) throw new BadRequestException('در واگذاری به خودم، مسئول باید خود شما و تیم خالی باشد');
+    if (assignmentScope === 'TEAM' && !dto.teamId) throw new BadRequestException('برای واگذاری تیمی، انتخاب تیم الزامی است');
+    if (assignmentScope !== 'TEAM' && dto.teamId) throw new BadRequestException('تیم فقط در دامنه واگذاری تیمی قابل انتخاب است');
     await this.validate({ legalName: row.legalName, nationalId: dto.nationalId, industryId: dto.industryId }, row.organizationId);
     const result = await this.registry.lookup(dto.nationalId, row.organizationId);
     const input = registryCompanyInput(result, dto.nationalId, dto.ownerId, dto.industryId);
@@ -138,11 +157,12 @@ export class LeadBankService {
         // Claim and conversion use the SAME transaction as company creation.
         const claimed = await tx.leadBankEntry.updateMany({ where: { id, organizationId: row.organizationId, status: 'READY', revision: dto.expectedRevision }, data: { revision: { increment: 1 } } });
         if (claimed.count !== 1) this.conflict();
-        if (!await tx.user.findFirst({ where: { id: dto.ownerId, ...tenantScope.activeMembership(user), isActive: true, principalType: 'INTERNAL' }, select: { id: true } })) throw new BadRequestException('مالک باید کاربر داخلی فعال همین سازمان باشد');
+        if (assignmentScope === 'TEAM' && !await tx.team.findFirst({ where: { id: dto.teamId, organizationId: row.organizationId, isActive: true }, select: { id: true } })) throw new BadRequestException('تیم فعال همین سازمان را انتخاب کنید');
+        if (!await tx.user.findFirst({ where: { id: dto.ownerId, organizationMemberships: { some: { organizationId: row.organizationId, status: 'ACTIVE', ...(assignmentScope === 'TEAM' && { teamId: dto.teamId }) } }, isActive: true, principalType: 'INTERNAL' }, select: { id: true } })) throw new BadRequestException('مسئول باید کاربر داخلی فعال همین سازمان و در حالت تیمی عضو تیم انتخابی باشد');
       },
       after: async (tx, companyId) => {
         await tx.leadBankEntry.update({ where: { id }, data: { status: 'CONVERTED', legalName: input.legalName, normalizedName: normalizeLeadName(input.legalName), nationalId: dto.nationalId, industryId: dto.industryId, companyId, convertedAt: new Date(), convertedById: user.userId } });
-        await this.audit.record({ actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.converted', before: row, after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName }, metadata: { registryNameReplacementConfirmed: nameChanged, previousLegalName: row.legalName, acceptedRegistryLegalName: dto.acceptedRegistryLegalName } }, tx);
+        await this.audit.record({ actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.converted', before: row, after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName }, metadata: { assignmentScope, teamId: dto.teamId, registryNameReplacementConfirmed: nameChanged, previousLegalName: row.legalName, acceptedRegistryLegalName: dto.acceptedRegistryLegalName } }, tx);
       },
     });
     return { companyId: company.id, alreadyConverted: false };

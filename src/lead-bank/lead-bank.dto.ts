@@ -36,6 +36,8 @@ export class ConvertLeadBankDto extends LeadBankRevisionDto {
   @IsString() @Matches(/^\d{11}$/) nationalId: string;
   @IsUUID() ownerId: string;
   @IsUUID() industryId: string;
+  @IsOptional() @IsIn(['SELF', 'TEAM', 'ORGANIZATION']) assignmentScope?: 'SELF' | 'TEAM' | 'ORGANIZATION';
+  @IsOptional() @IsUUID() teamId?: string;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(300)
   acceptedRegistryLegalName?: string;
 }
@@ -43,4 +45,11 @@ export class ConvertLeadBankDto extends LeadBankRevisionDto {
 export class LeadBankLookupDto {
   @Transform(({ value }) => normalizeCompanyNationalId(value))
   @IsString() @Matches(/^\d{11}$/) nationalId: string;
+}
+
+export class LeadBankAssignmentOptionsDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 20;
+  @IsOptional() @IsString() @MaxLength(200) search?: string;
+  @IsOptional() @IsUUID() teamId?: string;
 }

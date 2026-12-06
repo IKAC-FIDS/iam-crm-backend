@@ -3,7 +3,7 @@ import { CurrentUser, CurrentUserPayload } from '../common/decorators/current-us
 import { Permissions } from '../common/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { ConvertLeadBankDto, LeadBankListDto, LeadBankLookupDto, LeadBankRevisionDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
+import { ConvertLeadBankDto, LeadBankAssignmentOptionsDto, LeadBankListDto, LeadBankLookupDto, LeadBankRevisionDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
 import { LeadBankService } from './lead-bank.service';
 
 @Controller('lead-bank')
@@ -16,6 +16,10 @@ export class LeadBankController {
   industries() { return this.service.industries(); }
   @Get('owners') @Permissions('library:lead-bank:view', 'library:lead-bank:convert')
   owners(@CurrentUser() user: CurrentUserPayload) { return this.service.owners(user); }
+  @Get('assignment-teams') @Permissions('library:lead-bank:view', 'library:lead-bank:convert')
+  assignmentTeams(@Query() q: LeadBankAssignmentOptionsDto, @CurrentUser() user: CurrentUserPayload) { return this.service.assignmentTeams(q, user); }
+  @Get('assignment-owners') @Permissions('library:lead-bank:view', 'library:lead-bank:convert')
+  assignmentOwners(@Query() q: LeadBankAssignmentOptionsDto, @CurrentUser() user: CurrentUserPayload) { return this.service.assignmentOwners(q, user); }
   @Post() @Permissions('library:lead-bank:view', 'library:lead-bank:manage')
   create(@Body() dto: SaveLeadBankDto, @CurrentUser() user: CurrentUserPayload) { return this.service.create(dto, user); }
   @Patch(':id') @Permissions('library:lead-bank:view', 'library:lead-bank:manage')
