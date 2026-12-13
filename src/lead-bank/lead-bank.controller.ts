@@ -12,6 +12,11 @@ export class LeadBankController {
   constructor(private service: LeadBankService) {}
   @Get() @Permissions('library:lead-bank:view')
   list(@Query() q: LeadBankListDto, @CurrentUser() user: CurrentUserPayload) { return this.service.list(q, user); }
+  @Post('from-company/:id')
+  @Permissions('company:view', 'library:lead-bank:view', 'library:lead-bank:manage')
+  fromCompany(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: CurrentUserPayload) {
+    return this.service.fromCompany(id, user);
+  }
   @Get('industries') @Permissions('library:lead-bank:view')
   industries() { return this.service.industries(); }
   @Get('owners') @Permissions('library:lead-bank:view', 'library:lead-bank:convert')

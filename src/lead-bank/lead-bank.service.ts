@@ -15,6 +15,35 @@ export class LeadBankService {
   constructor(private prisma: PrismaService, private audit: AuditLogService,
     private companies: CompaniesService, private registry: CompanyRegistryLookupService) {}
 
+  async fromCompany(id: string, user: CurrentUserPayload) {
+    const organizationId = getCurrentOrganizationId(user);
+    const importKey = 'company:' + id;
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const company = await tx.company.findFirst({
+          where: { id, organizationId, archivedAt: null },
+          select: { legalName: true, nationalId: true, industryId: true, engagementStatus: true },
+        });
+        if (!company) throw new NotFoundException('شرکت پیدا نشد');
+        if (company.engagementStatus !== 'NEEDS_ACTION') throw new BadRequestException('شرکت باید نیازمند اقدام باشد');
+        if (!company.industryId) throw new BadRequestException('ابتدا صنعت شرکت را مشخص کنید');
+        const normalizedName = normalizeLeadName(company.legalName);
+        const existing = await tx.leadBankEntry.findFirst({ where: { organizationId, OR: [
+          { importKey }, { companyId: id }, { normalizedName },
+          ...(company.nationalId ? [{ nationalId: company.nationalId }] : []),
+        ] } });
+        if (existing) throw new ConflictException('این شرکت یا نام مشابه آن قبلاً در بانک سرنخ‌ها ثبت شده است');
+        const entry = await tx.leadBankEntry.create({ data: {
+          organizationId, importKey, normalizedName, legalName: company.legalName,
+          industryId: company.industryId, nationalId: company.nationalId, createdById: user.userId,
+        } });
+        await this.audit.record({ actorId: user.userId, organizationId, entityType: 'lead-bank',
+          entityId: entry.id, action: 'lead_bank.from_company', metadata: { companyId: id }, after: entry }, tx);
+        return { id: entry.id, sourceCompanyId: id };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) { this.rethrow(error); }
+  }
+
   async list(q: LeadBankListDto, user: CurrentUserPayload) {
     const organizationId = getCurrentOrganizationId(user), page = q.page ?? 1, limit = q.limit ?? 20;
     const where: Prisma.LeadBankEntryWhereInput = {
@@ -28,7 +57,7 @@ export class LeadBankService {
       this.prisma.leadBankEntry.findMany({ where, include: { industry: { select: { id: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.leadBankEntry.count({ where }),
     ]);
-    return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit), hasNext: page * limit < total, hasPrevious: page > 1 } };
+    return { data: data.map(entry => ({ ...entry, sourceCompanyId: entry.importKey?.startsWith('company:') ? entry.importKey.slice(8) : null })), meta: { total, page, limit, totalPages: Math.ceil(total / limit), hasNext: page * limit < total, hasPrevious: page > 1 } };
   }
 
   industries() { return this.prisma.industry.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }); }
@@ -106,6 +135,7 @@ export class LeadBankService {
 
   async update(id: string, dto: UpdateLeadBankDto, user: CurrentUserPayload) {
     const before = await this.entry(id, user);
+    if (before.importKey?.startsWith('company:')) this.conflict();
     await this.validate(dto, before.organizationId);
     try { return await this.prisma.$transaction(async tx => {
       const changed = await tx.leadBankEntry.updateMany({ where: { id, organizationId: before.organizationId, status: 'READY', revision: dto.expectedRevision }, data: { legalName: dto.legalName, normalizedName: normalizeLeadName(dto.legalName), nationalId: dto.nationalId || null, industryId: dto.industryId, revision: { increment: 1 } } });
@@ -128,12 +158,13 @@ export class LeadBankService {
 
   async lookup(id: string, nationalId: string, user: CurrentUserPayload) {
     const row = await this.entry(id, user);
-    if (row.status !== 'READY') this.conflict();
+    if (row.importKey?.startsWith('company:') || row.status !== 'READY') this.conflict();
     return this.registry.lookup(nationalId, row.organizationId);
   }
 
   async convert(id: string, dto: ConvertLeadBankDto, user: CurrentUserPayload) {
     const row = await this.entry(id, user);
+    if (row.importKey?.startsWith('company:')) this.conflict();
     // Safe replay after post-commit network/import/audit failure. Never create twice.
     if (row.status === 'CONVERTED') {
       if (row.nationalId !== dto.nationalId) this.conflict();

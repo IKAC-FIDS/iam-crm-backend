@@ -165,3 +165,38 @@ describe('Lead bank', () => {
     expect(nonmember.tx.leadBankEntry.update).not.toHaveBeenCalled();
   });
 });
+
+describe('lead bank from company', () => {
+  const eligible = { legalName: 'نمونه', nationalId: null, industryId: 'industry', engagementStatus: 'NEEDS_ACTION' };
+  function setup(company: unknown, existing = false) {
+    const f = fixture();
+    const findFirst = jest.fn().mockResolvedValue(company);
+    Object.assign(f.tx, { company: { findFirst } });
+    Object.assign(f.tx.leadBankEntry, { findFirst: jest.fn().mockResolvedValue(existing ? row : null) });
+    return { ...f, findFirst };
+  }
+  it('copies a scoped active company to the bank without recreating it', async () => {
+    const f = setup(eligible);
+    await expect(f.service.fromCompany('c', user)).resolves.toMatchObject({ sourceCompanyId: 'c' });
+    expect(f.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c', organizationId: 'org-a', archivedAt: null } }));
+    expect(f.tx.leadBankEntry.create).toHaveBeenCalledWith({ data: expect.objectContaining({ importKey: 'company:c', industryId: 'industry', organizationId: 'org-a' }) });
+    expect(f.audit.record).toHaveBeenCalled();
+    expect(f.companies.create).not.toHaveBeenCalled();
+  });
+  it.each([
+    [null, false, NotFoundException],
+    [{ ...eligible, industryId: null }, false, BadRequestException],
+    [{ ...eligible, engagementStatus: 'OTHER' }, false, BadRequestException],
+    [eligible, true, ConflictException],
+  ] as const)('rejects invalid source %p duplicate %p', async (company, duplicate, error) => {
+    const f = setup(company, duplicate);
+    await expect(f.service.fromCompany('c', user)).rejects.toThrow(error);
+    expect(f.tx.leadBankEntry.create).not.toHaveBeenCalled();
+  });
+  it('blocks conversion into a second company', async () => {
+    const f = fixture();
+    f.prisma.leadBankEntry.findFirst.mockResolvedValue(Object.assign({}, row, { importKey: 'company:c' }));
+    await expect(f.service.convert('lead', convert, user)).rejects.toThrow(ConflictException);
+    expect(f.companies.create).not.toHaveBeenCalled();
+  });
+});
