@@ -218,6 +218,8 @@ export class CompaniesService {
 
     const where: Prisma.CompanyWhereInput = {
       organizationId: getCurrentOrganizationId(user),
+      // A converted lead sourced from this company moves its existing record out of the list.
+      bankLeads: { none: { status: 'CONVERTED', importKey: { startsWith: 'company:' } } },
     };
 
     const ownershipScope = filters?.ownershipScope ?? OwnershipScope.ALL;

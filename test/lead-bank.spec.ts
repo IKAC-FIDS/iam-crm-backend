@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { CurrentUserPayload } from '../src/common/decorators/current-user.decorator';
@@ -193,10 +193,70 @@ describe('lead bank from company', () => {
     await expect(f.service.fromCompany('c', user)).rejects.toThrow(error);
     expect(f.tx.leadBankEntry.create).not.toHaveBeenCalled();
   });
-  it('blocks conversion into a second company', async () => {
+  const sourceCompanyId = 'c';
+  const linkedLead = { ...row, nationalId: convert.nationalId, importKey: 'company:' + sourceCompanyId };
+  const existingCompany = {
+    legalName: row.legalName, nationalId: convert.nationalId, ownerId: 'old-owner', industryId: 'industry',
+  };
+  const authorized = {
+    ...user, tenantContext: { ...user.tenantContext!, permissions: ['company:change-owner', 'company:update'] },
+  };
+  function linkedFixture(company: typeof existingCompany | null = existingCompany) {
     const f = fixture();
-    f.prisma.leadBankEntry.findFirst.mockResolvedValue(Object.assign({}, row, { importKey: 'company:c' }));
-    await expect(f.service.convert('lead', convert, user)).rejects.toThrow(ConflictException);
+    f.prisma.leadBankEntry.findFirst.mockResolvedValue(linkedLead);
+    const companyRepo = {
+      findFirst: jest.fn().mockResolvedValue(company),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    };
+    Object.assign(f.tx, {
+      company: companyRepo, industry: { findUnique: jest.fn().mockResolvedValue({ name: 'صنعت نمونه' }) },
+    });
+    const leadRepo = { findUniqueOrThrow: jest.fn().mockResolvedValue(linkedLead) };
+    Object.assign(f.tx.leadBankEntry, leadRepo);
+    return { ...f, companyRepo, leadRepo };
+  }
+  it('edits the linked lead while excluding only its source company from ID validation', async () => {
+    const f = linkedFixture();
+    await expect(f.service.update('lead', { ...convert, legalName: 'نام ویرایش‌شده' }, user)).resolves.toEqual(linkedLead);
+    expect(f.prisma.company.findFirst).toHaveBeenCalledWith({
+      where: { organizationId: 'org-a', nationalId: convert.nationalId, id: { not: sourceCompanyId } },
+      select: { id: true },
+    });
+    expect(f.companyRepo.updateMany).not.toHaveBeenCalled();
+  });
+  it('allows the same registry lookup as a regular lead', async () => {
+    const f = linkedFixture();
+    await f.service.lookup('lead', convert.nationalId, user);
+    expect(f.registry.lookup).toHaveBeenCalledWith(convert.nationalId, 'org-a');
+  });
+  it('transfers the original company and finalizes the lead in the same transaction', async () => {
+    const f = linkedFixture();
+    await expect(f.service.convert('lead', convert, authorized)).resolves.toEqual({ companyId: sourceCompanyId, alreadyConverted: false });
+    expect(f.companies.create).not.toHaveBeenCalled();
+    expect(f.companyRepo.updateMany).toHaveBeenCalledWith({
+      where: { id: sourceCompanyId, organizationId: 'org-a', archivedAt: null },
+      data: expect.objectContaining({ ownerId: convert.ownerId, legalName: convert.acceptedRegistryLegalName, industryId: convert.industryId }),
+    });
+    expect(f.tx.leadBankEntry.update).toHaveBeenCalledWith({
+      where: { id: 'lead' },
+      data: expect.objectContaining({ status: 'CONVERTED', companyId: sourceCompanyId }),
+    });
+    expect(f.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+  });
+  it('rejects ownership changes on linked companies without the existing company permission', async () => {
+    const f = linkedFixture();
+    await expect(f.service.convert('lead', convert, user)).rejects.toThrow(ForbiddenException);
+    expect(f.companyRepo.updateMany).not.toHaveBeenCalled();
+    expect(f.tx.leadBankEntry.update).not.toHaveBeenCalled();
+  });
+  it('rejects a different registered identity for the linked company', async () => {
+    const f = linkedFixture({ ...existingCompany, nationalId: '11111111111' });
+    await expect(f.service.convert('lead', convert, authorized)).rejects.toThrow(ConflictException);
+    expect(f.companyRepo.updateMany).not.toHaveBeenCalled();
+  });
+  it('rejects a missing or archived source company instead of replacing it', async () => {
+    const f = linkedFixture(null);
+    await expect(f.service.convert('lead', convert, authorized)).rejects.toThrow(NotFoundException);
     expect(f.companies.create).not.toHaveBeenCalled();
   });
 });

@@ -283,12 +283,16 @@ describe('CompaniesService company portfolio list', () => {
     expect(prisma.company.findMany.mock.calls[0][0].where).toEqual(
       expect.objectContaining({
         organizationId,
+        bankLeads: { none: { status: 'CONVERTED', importKey: { startsWith: 'company:' } } },
         engagementStatus: CompanyEngagementStatus.ACTIVE,
         userPreferences: {
           some: { organizationId, userId: user.userId, isPinned: true },
         },
       }),
     );
+    expect(prisma.company.count).toHaveBeenCalledWith({
+      where: prisma.company.findMany.mock.calls[0][0].where,
+    });
     expect(prisma.company.findMany.mock.calls[0][0].orderBy).toEqual([
       { createdAt: 'desc' },
       { id: 'asc' },

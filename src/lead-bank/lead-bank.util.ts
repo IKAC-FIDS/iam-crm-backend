@@ -3,6 +3,14 @@ import type { CompanyRegistryLookupResult } from '../companies/company-registry-
 import type { CreateCompanyDto } from '../companies/dto/create-company.dto';
 import { normalizeCompanyNationalId } from '../companies/company-national-id.util';
 
+export const LEAD_COMPANY_IMPORT_PREFIX = 'company:';
+
+export function linkedLeadCompanyId(importKey?: string | null) {
+  return importKey?.startsWith(LEAD_COMPANY_IMPORT_PREFIX)
+    ? importKey.slice(LEAD_COMPANY_IMPORT_PREFIX.length) || null
+    : null;
+}
+
 export function normalizeLeadName(value: string) {
   return value.normalize('NFKC').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
     .replace(/(?:\s|\u200c|\u200d|\u200e|\u200f)+/g, ' ').trim().toLowerCase();
@@ -15,8 +23,7 @@ export function normalizeLeadDuplicateName(value: string) {
     .replace(/[^\p{L}\p{N}]/gu, '').replace(/^شرکت/, '');
 }
 
-// Only registry-owned, validated company fields are copied. Never trust a client
-// supplied registry response or overwrite an already existing company's owner.
+// Copy only registry-owned fields from the verified lookup result.
 export function registryCompanyInput(result: CompanyRegistryLookupResult, nationalId: string, ownerId: string, industryId: string): CreateCompanyDto {
   if (!result.legalName?.trim() || normalizeCompanyNationalId(result.nationalId) !== nationalId) {
     throw new BadRequestException('نتیجه استعلام برای ایجاد شرکت معتبر نیست');

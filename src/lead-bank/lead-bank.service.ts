@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, UserRole } from '@prisma/client';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import type { CurrentUserPayload } from '../common/decorators/current-user.decorator';
 import { getCurrentOrganizationId, tenantScope } from '../common/tenant/tenant-scope.util';
@@ -8,7 +8,7 @@ import { CompanyRegistryLookupService } from '../companies/company-registry-look
 import { duplicateCompanyNationalId, normalizeCompanyNationalId } from '../companies/company-national-id.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConvertLeadBankDto, LeadBankAssignmentOptionsDto, LeadBankListDto, SaveLeadBankDto, UpdateLeadBankDto } from './lead-bank.dto';
-import { normalizeLeadDuplicateName, normalizeLeadName, registryCompanyInput } from './lead-bank.util';
+import { LEAD_COMPANY_IMPORT_PREFIX, linkedLeadCompanyId, normalizeLeadDuplicateName, normalizeLeadName, registryCompanyInput } from './lead-bank.util';
 
 @Injectable()
 export class LeadBankService {
@@ -17,7 +17,7 @@ export class LeadBankService {
 
   async fromCompany(id: string, user: CurrentUserPayload) {
     const organizationId = getCurrentOrganizationId(user);
-    const importKey = 'company:' + id;
+    const importKey = LEAD_COMPANY_IMPORT_PREFIX + id;
     try {
       return await this.prisma.$transaction(async tx => {
         const company = await tx.company.findFirst({
@@ -57,7 +57,7 @@ export class LeadBankService {
       this.prisma.leadBankEntry.findMany({ where, include: { industry: { select: { id: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.leadBankEntry.count({ where }),
     ]);
-    return { data: data.map(entry => ({ ...entry, sourceCompanyId: entry.importKey?.startsWith('company:') ? entry.importKey.slice(8) : null })), meta: { total, page, limit, totalPages: Math.ceil(total / limit), hasNext: page * limit < total, hasPrevious: page > 1 } };
+    return { data: data.map(entry => ({ ...entry, sourceCompanyId: linkedLeadCompanyId(entry.importKey) })), meta: { total, page, limit, totalPages: Math.ceil(total / limit), hasNext: page * limit < total, hasPrevious: page > 1 } };
   }
 
   industries() { return this.prisma.industry.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }); }
@@ -87,9 +87,9 @@ export class LeadBankService {
     return row;
   }
 
-  private async validate(dto: { industryId: string; nationalId?: string | null; legalName: string }, org: string) {
+  private async validate(dto: { industryId: string; nationalId?: string | null; legalName: string }, org: string, sourceCompanyId?: string | null) {
     if (!await this.prisma.industry.findUnique({ where: { id: dto.industryId }, select: { id: true } })) throw new BadRequestException('صنعت معتبر را از فهرست انتخاب کنید');
-    if (dto.nationalId && await this.prisma.company.findFirst({ where: { organizationId: org, nationalId: dto.nationalId }, select: { id: true } })) duplicateCompanyNationalId();
+    if (dto.nationalId && await this.prisma.company.findFirst({ where: { organizationId: org, nationalId: dto.nationalId, ...(sourceCompanyId && { id: { not: sourceCompanyId } }) }, select: { id: true } })) duplicateCompanyNationalId();
   }
 
   private conflict(): never { throw new ConflictException('سرنخ تغییر کرده یا قبلاً منتقل شده است؛ فهرست را تازه‌سازی کنید'); }
@@ -135,8 +135,7 @@ export class LeadBankService {
 
   async update(id: string, dto: UpdateLeadBankDto, user: CurrentUserPayload) {
     const before = await this.entry(id, user);
-    if (before.importKey?.startsWith('company:')) this.conflict();
-    await this.validate(dto, before.organizationId);
+    await this.validate(dto, before.organizationId, linkedLeadCompanyId(before.importKey));
     try { return await this.prisma.$transaction(async tx => {
       const changed = await tx.leadBankEntry.updateMany({ where: { id, organizationId: before.organizationId, status: 'READY', revision: dto.expectedRevision }, data: { legalName: dto.legalName, normalizedName: normalizeLeadName(dto.legalName), nationalId: dto.nationalId || null, industryId: dto.industryId, revision: { increment: 1 } } });
       if (changed.count !== 1) this.conflict();
@@ -158,13 +157,13 @@ export class LeadBankService {
 
   async lookup(id: string, nationalId: string, user: CurrentUserPayload) {
     const row = await this.entry(id, user);
-    if (row.importKey?.startsWith('company:') || row.status !== 'READY') this.conflict();
+    if (row.status !== 'READY') this.conflict();
     return this.registry.lookup(nationalId, row.organizationId);
   }
 
   async convert(id: string, dto: ConvertLeadBankDto, user: CurrentUserPayload) {
     const row = await this.entry(id, user);
-    if (row.importKey?.startsWith('company:')) this.conflict();
+    const sourceCompanyId = linkedLeadCompanyId(row.importKey);
     // Safe replay after post-commit network/import/audit failure. Never create twice.
     if (row.status === 'CONVERTED') {
       if (row.nationalId !== dto.nationalId) this.conflict();
@@ -175,7 +174,7 @@ export class LeadBankService {
     if (assignmentScope === 'SELF' && (dto.ownerId !== user.userId || dto.teamId)) throw new BadRequestException('در واگذاری به خودم، مسئول باید خود شما و تیم خالی باشد');
     if (assignmentScope === 'TEAM' && !dto.teamId) throw new BadRequestException('برای واگذاری تیمی، انتخاب تیم الزامی است');
     if (assignmentScope !== 'TEAM' && dto.teamId) throw new BadRequestException('تیم فقط در دامنه واگذاری تیمی قابل انتخاب است');
-    await this.validate({ legalName: row.legalName, nationalId: dto.nationalId, industryId: dto.industryId }, row.organizationId);
+    await this.validate({ legalName: row.legalName, nationalId: dto.nationalId, industryId: dto.industryId }, row.organizationId, sourceCompanyId);
     const result = await this.registry.lookup(dto.nationalId, row.organizationId);
     const input = registryCompanyInput(result, dto.nationalId, dto.ownerId, dto.industryId);
     const nameChanged = normalizeLeadName(row.legalName) !== normalizeLeadName(input.legalName);
@@ -183,19 +182,94 @@ export class LeadBankService {
       || (dto.acceptedRegistryLegalName !== undefined && dto.acceptedRegistryLegalName !== input.legalName)) {
       throw new ConflictException({ code: 'LEAD_BANK_REGISTRY_NAME_CONFIRMATION_REQUIRED', message: 'نام ثبتی با نام سرنخ متفاوت است یا نتیجه استعلام تغییر کرده؛ دوباره استعلام و جایگزینی نام را تأیید کنید.' });
     }
-    const company = await this.companies.create(input, user, {
-      before: async tx => {
-        // Claim and conversion use the SAME transaction as company creation.
-        const claimed = await tx.leadBankEntry.updateMany({ where: { id, organizationId: row.organizationId, status: 'READY', revision: dto.expectedRevision }, data: { revision: { increment: 1 } } });
-        if (claimed.count !== 1) this.conflict();
-        if (assignmentScope === 'TEAM' && !await tx.team.findFirst({ where: { id: dto.teamId, organizationId: row.organizationId, isActive: true }, select: { id: true } })) throw new BadRequestException('تیم فعال همین سازمان را انتخاب کنید');
-        if (!await tx.user.findFirst({ where: { id: dto.ownerId, organizationMemberships: { some: { organizationId: row.organizationId, status: 'ACTIVE', ...(assignmentScope === 'TEAM' && { teamId: dto.teamId }) } }, isActive: true, principalType: 'INTERNAL' }, select: { id: true } })) throw new BadRequestException('مسئول باید کاربر داخلی فعال همین سازمان و در حالت تیمی عضو تیم انتخابی باشد');
-      },
-      after: async (tx, companyId) => {
-        await tx.leadBankEntry.update({ where: { id }, data: { status: 'CONVERTED', legalName: input.legalName, normalizedName: normalizeLeadName(input.legalName), nationalId: dto.nationalId, industryId: dto.industryId, companyId, convertedAt: new Date(), convertedById: user.userId } });
-        await this.audit.record({ actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id, action: 'lead_bank.converted', before: row, after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName }, metadata: { assignmentScope, teamId: dto.teamId, registryNameReplacementConfirmed: nameChanged, previousLegalName: row.legalName, acceptedRegistryLegalName: dto.acceptedRegistryLegalName } }, tx);
-      },
-    });
+    const claim = async (tx: Prisma.TransactionClient) => {
+      const claimed = await tx.leadBankEntry.updateMany({
+        where: { id, organizationId: row.organizationId, status: 'READY', revision: dto.expectedRevision },
+        data: { revision: { increment: 1 } },
+      });
+      if (claimed.count !== 1) this.conflict();
+      if (assignmentScope === 'TEAM' && !await tx.team.findFirst({ where: { id: dto.teamId, organizationId: row.organizationId, isActive: true }, select: { id: true } })) throw new BadRequestException('تیم فعال همین سازمان را انتخاب کنید');
+      if (!await tx.user.findFirst({ where: { id: dto.ownerId, organizationMemberships: { some: { organizationId: row.organizationId, status: 'ACTIVE', ...(assignmentScope === 'TEAM' && { teamId: dto.teamId }) } }, isActive: true, principalType: 'INTERNAL' }, select: { id: true } })) throw new BadRequestException('مسئول باید کاربر داخلی فعال همین سازمان و در حالت تیمی عضو تیم انتخابی باشد');
+    };
+
+    const finish = async (tx: Prisma.TransactionClient, companyId: string) => {
+      await tx.leadBankEntry.update({
+        where: { id },
+        data: { status: 'CONVERTED', legalName: input.legalName, normalizedName: normalizeLeadName(input.legalName), nationalId: dto.nationalId, industryId: dto.industryId, companyId, convertedAt: new Date(), convertedById: user.userId },
+      });
+      await this.audit.record({
+        actorId: user.userId, organizationId: row.organizationId, entityType: 'lead-bank', entityId: id,
+        action: 'lead_bank.converted', before: row,
+        after: { companyId, ownerId: dto.ownerId, nationalId: dto.nationalId, industryId: dto.industryId, registryLegalName: input.legalName },
+        metadata: { assignmentScope, teamId: dto.teamId, registryNameReplacementConfirmed: nameChanged, previousLegalName: row.legalName, acceptedRegistryLegalName: dto.acceptedRegistryLegalName },
+      }, tx);
+    };
+
+    if (sourceCompanyId) {
+      try {
+        return await this.prisma.$transaction(async tx => {
+          await claim(tx);
+          await this.applyLinkedCompanyConversion(tx, sourceCompanyId, row.organizationId, input, dto, user);
+          await finish(tx, sourceCompanyId);
+          return { companyId: sourceCompanyId, alreadyConverted: false };
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        this.rethrow(error);
+      }
+    }
+
+    const company = await this.companies.create(input, user, { before: claim, after: finish });
     return { companyId: company.id, alreadyConverted: false };
+  }
+
+  private async applyLinkedCompanyConversion(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    organizationId: string,
+    input: { legalName: string },
+    dto: ConvertLeadBankDto,
+    user: CurrentUserPayload,
+  ) {
+    const where = { id: companyId, organizationId, archivedAt: null };
+    const company = await tx.company.findFirst({
+      where,
+      select: { legalName: true, nationalId: true, industryId: true, industry: true, ownerId: true },
+    });
+    if (!company) throw new NotFoundException('شرکت اصلی پیدا نشد یا بایگانی شده است');
+    if (company.nationalId && normalizeCompanyNationalId(company.nationalId) !== dto.nationalId) {
+      throw new ConflictException('شناسه ملی استعلام‌شده باید با شناسه شرکت اصلی یکسان باشد');
+    }
+
+    const permissions = user.tenantContext?.permissions ?? [];
+    const ownerChanged = company.ownerId !== dto.ownerId;
+    if (ownerChanged && (user.role === UserRole.BOARDS || !permissions.includes('company:change-owner'))) {
+      throw new ForbiddenException('برای واگذاری شرکت ثبت‌شده، مجوز تغییر مالک شرکت لازم است');
+    }
+    const identityChanged = company.legalName !== input.legalName
+      || company.nationalId !== dto.nationalId || company.industryId !== dto.industryId;
+    if (identityChanged && !permissions.includes('company:update')) {
+      throw new ForbiddenException('برای ذخیره تغییرات اطلاعات شرکت ثبت‌شده، مجوز ویرایش شرکت لازم است');
+    }
+
+    if (!ownerChanged && !identityChanged) return;
+
+    const data: Prisma.CompanyUncheckedUpdateManyInput = {};
+    if (ownerChanged) data.ownerId = dto.ownerId;
+    if (identityChanged) {
+      data.legalName = input.legalName;
+      data.nationalId = dto.nationalId;
+      data.industryId = dto.industryId;
+      if (company.industryId !== dto.industryId) {
+        const industry = await tx.industry.findUnique({ where: { id: dto.industryId }, select: { name: true } });
+        if (!industry) throw new BadRequestException('صنعت معتبر را از فهرست انتخاب کنید');
+        data.industry = industry.name;
+      }
+    }
+    const updated = await tx.company.updateMany({ where, data });
+    if (updated.count !== 1) this.conflict();
+    await this.audit.record({
+      actorId: user.userId, organizationId, entityType: 'company', entityId: companyId,
+      action: 'company.updated_from_lead_bank', before: company, after: data,
+    }, tx);
   }
 }
