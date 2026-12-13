@@ -122,6 +122,7 @@ const option = {
 
 function createService(overrides: Record<string, unknown> = {}) {
   const prisma = {
+    leadBankEntry: { findMany: jest.fn().mockResolvedValue([]) },
     company: {
       findMany: jest.fn().mockResolvedValue([option]),
       count: jest.fn().mockResolvedValue(26),
@@ -261,6 +262,36 @@ describe('CompaniesService company options', () => {
 });
 
 describe('CompaniesService company portfolio list', () => {
+  it('excludes companies already in the lead bank before paging or counting', async () => {
+    const { service, prisma } = createService();
+    prisma.leadBankEntry.findMany.mockResolvedValue([{ importKey: `company:${companyId}` }]);
+    prisma.company.findMany.mockResolvedValue([]);
+    prisma.company.count.mockResolvedValue(0);
+
+    const list = await service.findAll(user, { page: 1, limit: 20 });
+    expect(prisma.leadBankEntry.findMany).toHaveBeenCalledWith({
+      where: { organizationId, status: 'READY', importKey: { startsWith: 'company:' } },
+      select: { importKey: true },
+    });
+    const where = {
+      organizationId,
+      archivedAt: null,
+      id: { notIn: [companyId] },
+      bankLeads: { none: { status: 'CONVERTED', importKey: { startsWith: 'company:' } } },
+    };
+    expect(prisma.company.findMany).toHaveBeenCalledWith(expect.objectContaining({ where, skip: 0, take: 20 }));
+    expect(prisma.company.count).toHaveBeenCalledWith({ where });
+    expect(list.meta.total).toBe(0);
+  });
+
+  it('can list the source company again when its READY lead is removed', async () => {
+    const { service, prisma } = createService();
+    prisma.company.findMany.mockResolvedValue([{ ...option, userPreferences: [] }]);
+
+    const list = await service.findAll(user, { page: 1, limit: 20 });
+    expect(prisma.company.findMany.mock.calls[0][0].where).not.toHaveProperty('id');
+    expect(list.data).toEqual([expect.objectContaining({ id: companyId })]);
+  });
   it('returns the current user pin state and scopes pinned filtering to that user and tenant', async () => {
     const row = {
       ...option,

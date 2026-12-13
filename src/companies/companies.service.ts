@@ -26,6 +26,7 @@ import {
   userMatchesTeam,
   userTeamScopeWhere,
 } from '../common/tenant/team-scope.util';
+import { LEAD_COMPANY_IMPORT_PREFIX, linkedLeadCompanyId } from '../lead-bank/lead-bank.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { ArchiveCompanyDto } from './dto/archive-company.dto';
 import { ChangeOwnerDto, BulkChangeOwnerDto } from './dto/change-owner.dto';
@@ -216,10 +217,20 @@ export class CompaniesService {
     const limit = pagination.limit ?? 20;
     const skip = (page - 1) * limit;
 
+    const organizationId = getCurrentOrganizationId(user);
+    // READY leads keep their source in importKey until conversion populates companyId.
+    const readyLeads = await this.prisma.leadBankEntry.findMany({
+      where: { organizationId, status: 'READY', importKey: { startsWith: LEAD_COMPANY_IMPORT_PREFIX } },
+      select: { importKey: true },
+    });
+    const pendingCompanyIds = readyLeads.flatMap(({ importKey }) => {
+      const companyId = linkedLeadCompanyId(importKey);
+      return companyId ? [companyId] : [];
+    });
     const where: Prisma.CompanyWhereInput = {
-      organizationId: getCurrentOrganizationId(user),
-      // A converted lead sourced from this company moves its existing record out of the list.
-      bankLeads: { none: { status: 'CONVERTED', importKey: { startsWith: 'company:' } } },
+      organizationId,
+      ...(pendingCompanyIds.length && { id: { notIn: pendingCompanyIds } }),
+      bankLeads: { none: { status: 'CONVERTED', importKey: { startsWith: LEAD_COMPANY_IMPORT_PREFIX } } },
     };
 
     const ownershipScope = filters?.ownershipScope ?? OwnershipScope.ALL;
