@@ -296,6 +296,7 @@ enum PaymentMethod {
 }
 
 enum FileAttachmentEntityType {
+  EXECUTION_CASE
   COMPANY
   OPPORTUNITY
   PERSON
@@ -610,6 +611,7 @@ enum AssistantActionExecutionStatus {
 // ============================================================
 
 model User {
+  executionCasesOwned ExecutionCase[] @relation("ExecutionCaseOwner")
   id                    String                     @id @default(uuid())
   fullName              String
   email                 String                     @unique
@@ -752,6 +754,8 @@ model User {
 }
 
 model Team {
+  executionPipelines ExecutionPipeline[]
+  executionCases ExecutionCase[]
   id          String  @id @default(uuid())
   code        String
   name        String
@@ -786,6 +790,8 @@ model Team {
 }
 
 model Organization {
+  executionPipelines ExecutionPipeline[]
+  executionCases ExecutionCase[]
   bankLeads LeadBankEntry[]
   id String @id @default(uuid())
 
@@ -2080,6 +2086,7 @@ model Activity {
 }
 
 model Opportunity {
+  executionCases ExecutionCase[]
   id        String  @id @default(uuid())
   companyId String
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -2148,6 +2155,7 @@ model Opportunity {
   @@index([organizationId, stageId])
   @@index([organizationId, sourceOptionId])
   @@map("opportunities")
+  @@unique([id, organizationId])
 }
 
 model OpportunityCommercialDocument {
@@ -2403,6 +2411,7 @@ model OpportunityStageHistory {
 }
 
 model Task {
+  executionLinks ExecutionTaskLink[]
   id String @id @default(uuid())
 
   title       String
@@ -4760,4 +4769,174 @@ model NotificationEscalationRun {
   @@index([organizationId, status, scheduledFor])
   @@index([aggregateType, aggregateId])
   @@map("notification_escalation_runs")
+}
+
+enum ExecutionCaseStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum ExecutionStageOutcome {
+  COMPLETED
+  CANCELLED
+}
+
+model ExecutionPipeline {
+  id String @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  description String?
+  isActive Boolean @default(false)
+  defaultTeamId String?
+  defaultTeam Team? @relation(fields: [defaultTeamId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  stages ExecutionStage[]
+  transitions ExecutionTransition[]
+  cases ExecutionCase[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@map("execution_pipelines")
+}
+
+model ExecutionStage {
+  id String @id @default(uuid())
+  organizationId String
+  pipelineId String
+  pipeline ExecutionPipeline @relation(fields: [pipelineId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  code String
+  name String
+  description String?
+  color String?
+  sortOrder Int @default(0)
+  isInitial Boolean @default(false)
+  isActive Boolean @default(true)
+  outcome ExecutionStageOutcome?
+  maxDurationDays Int?
+  requireChecklist Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  cases ExecutionCase[]
+  transitionsFrom ExecutionTransition[] @relation("ExecutionTransitionFrom")
+  transitionsTo ExecutionTransition[] @relation("ExecutionTransitionTo")
+
+  @@unique([id, pipelineId, organizationId])
+  @@unique([pipelineId, code])
+  @@index([organizationId, pipelineId, sortOrder])
+  @@map("execution_stages")
+}
+
+model ExecutionTransition {
+  id String @id @default(uuid())
+  organizationId String
+  pipelineId String
+  pipeline ExecutionPipeline @relation(fields: [pipelineId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  fromStageId String
+  fromStage ExecutionStage @relation("ExecutionTransitionFrom", fields: [fromStageId, pipelineId, organizationId], references: [id, pipelineId, organizationId], onDelete: Restrict)
+  toStageId String
+  toStage ExecutionStage @relation("ExecutionTransitionTo", fields: [toStageId, pipelineId, organizationId], references: [id, pipelineId, organizationId], onDelete: Restrict)
+  isActive Boolean @default(true)
+  requireNote Boolean @default(false)
+
+  @@unique([pipelineId, fromStageId, toStageId])
+  @@index([organizationId, pipelineId])
+  @@map("execution_transitions")
+}
+
+model ExecutionCase {
+  id String @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  opportunityId String
+  opportunity Opportunity @relation(fields: [opportunityId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  pipelineId String
+  pipeline ExecutionPipeline @relation(fields: [pipelineId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  stageId String
+  stage ExecutionStage @relation(fields: [stageId, pipelineId, organizationId], references: [id, pipelineId, organizationId], onDelete: Restrict)
+  title String
+  description String?
+  scopeOfWork String?
+  location String?
+  customerContact String?
+  priority Priority @default(MEDIUM)
+  status ExecutionCaseStatus @default(ACTIVE)
+  holdReason String?
+  completionSummary String?
+  ownerId String?
+  owner User? @relation("ExecutionCaseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  teamId String?
+  team Team? @relation(fields: [teamId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  plannedStartAt DateTime?
+  dueAt DateTime?
+  completedAt DateTime?
+  stageEnteredAt DateTime @default(now())
+  createdById String
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  histories ExecutionCaseHistory[]
+  checklist ExecutionChecklistItem[]
+  taskLinks ExecutionTaskLink[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, pipelineId, stageId])
+  @@index([organizationId, opportunityId])
+  @@index([organizationId, ownerId, status])
+  @@index([organizationId, teamId, status])
+  @@index([organizationId, createdById])
+  @@index([organizationId, dueAt])
+  @@map("execution_cases")
+}
+
+model ExecutionCaseHistory {
+  id String @id @default(uuid())
+  organizationId String
+  caseId String
+  case ExecutionCase @relation(fields: [caseId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  actorId String
+  action String
+  note String?
+  metadata Json?
+  createdAt DateTime @default(now())
+
+  @@index([organizationId, caseId, createdAt])
+  @@map("execution_case_histories")
+}
+
+model ExecutionChecklistItem {
+  id String @id @default(uuid())
+  organizationId String
+  caseId String
+  case ExecutionCase @relation(fields: [caseId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  title String
+  isRequired Boolean @default(true)
+  isCompleted Boolean @default(false)
+  completedById String?
+  completedAt DateTime?
+  sortOrder Int @default(0)
+
+  @@index([organizationId, caseId])
+  @@map("execution_checklist_items")
+}
+
+model ExecutionTaskLink {
+  id String @id @default(uuid())
+  organizationId String
+  caseId String
+  case ExecutionCase @relation(fields: [caseId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  taskId String
+  task Task @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdById String
+  createdAt DateTime @default(now())
+
+  @@unique([caseId, taskId])
+  @@index([organizationId, caseId])
+  @@map("execution_task_links")
 }

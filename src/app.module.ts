@@ -59,9 +59,11 @@ import { PortalAuthModule } from "./portal-auth/portal-auth.module";
 import { CustomerUsersModule } from "./customer-users/customer-users.module";
 import { CustomerRequestsModule } from "./customer-requests/customer-requests.module";
 import { LeadBankModule } from "./lead-bank/lead-bank.module";
+import { ExecutionModule } from "./execution/execution.module";
 
 @Module({
   imports: [
+    ExecutionModule,
     LeadBankModule,
     NotificationCoreModule,
     ConfigModule.forRoot({

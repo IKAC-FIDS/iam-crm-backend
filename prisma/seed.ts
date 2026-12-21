@@ -1,4 +1,5 @@
 import { PrismaClient, UserRole } from '@prisma/client';
+import { EXECUTION_PERMISSIONS } from '../src/execution/execution-permissions';
 
 const UNIVERSITY_LIBRARY_PERMISSIONS = {
   view: 'library:university:view',
@@ -1024,6 +1025,7 @@ async function main() {
     { action: 'technical-tender:close', description: 'ثبت نتیجه و بستن مناقصه فنی' },
     { action: 'technical-tender:review-technical', description: 'درخواست و تصمیم‌گیری بازبینی فنی مناقصه' },
     { action: 'technical-tender:review-commercial', description: 'درخواست و تصمیم‌گیری بازبینی تجاری مناقصه' },
+    ...EXECUTION_PERMISSIONS.map(permission => ({ ...permission, group: 'فرآیندهای اجرایی' })),
   ];
 
   for (const permission of permissions) {

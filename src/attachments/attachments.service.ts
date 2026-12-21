@@ -33,6 +33,7 @@ import {
 } from './storage/attachment-storage.types';
 import { QuotaService } from '../quota/quota.service';
 import { CollaborationAccessService } from '../collaboration/collaboration-access.service';
+import { ExecutionAccessService } from '../execution/execution-access.service';
 
 @Injectable()
 export class AttachmentsService {
@@ -46,6 +47,7 @@ export class AttachmentsService {
     private readonly storage: AttachmentStorageService,
     private readonly quota: QuotaService,
     private readonly collaborationAccess: CollaborationAccessService,
+    private readonly executionAccess: ExecutionAccessService = new ExecutionAccessService(prisma),
   ) {}
 
   async findAll(query: FindAttachmentsDto, user: CurrentUserPayload) {
@@ -478,6 +480,11 @@ export class AttachmentsService {
     user: CurrentUserPayload,
     mutation = false,
   ) {
+    if (entityType === FileAttachmentEntityType.EXECUTION_CASE) {
+      if (mutation) await this.executionAccess.mutable(entityId, user);
+      else await this.executionAccess.readable(entityId, user);
+      return;
+    }
     if (mutation && user.role === UserRole.BOARDS) {
       throw new ForbiddenException('Attachments are read-only for this role');
     }

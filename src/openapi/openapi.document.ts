@@ -66,6 +66,7 @@ const TAGS: Array<[RegExp, string]> = [
   [/^\/api\/reports/, "Reports"],
   [/^\/api\/activities/, "Activities"],
   [/^\/api\/operations/, "Operations"],
+  [/^\/api\/execution/, "Execution"],
   [/^\/api\/users/, "Users"],
   [/^\/api\/products|^\/api\/product-catalog/, "Products"],
   [/^\/api\/attachments/, "Attachments"],
@@ -260,7 +261,7 @@ function normalizeResponses(
       content: {
         "application/json": {
           schema: typed?.paginated
-            ? paginatedSuccessEnvelope(dataSchema)
+             ? paginatedSuccessEnvelope(dataSchema, typed.metaSchema)
             : successEnvelope(dataSchema),
         },
       },
@@ -279,7 +280,7 @@ function normalizeResponses(
   };
 }
 
-function paginatedSuccessEnvelope(itemSchema: JsonObject): JsonObject {
+function paginatedSuccessEnvelope(itemSchema: JsonObject, metaSchema?: JsonObject): JsonObject {
   return {
     allOf: [
       { $ref: "#/components/schemas/SuccessEnvelope" },
@@ -288,7 +289,7 @@ function paginatedSuccessEnvelope(itemSchema: JsonObject): JsonObject {
         required: ["data", "meta"],
         properties: {
           data: { type: "array", items: itemSchema },
-          meta: { $ref: "#/components/schemas/PaginationMeta" },
+          meta: metaSchema ?? { $ref: "#/components/schemas/PaginationMeta" },
         },
       },
     ],

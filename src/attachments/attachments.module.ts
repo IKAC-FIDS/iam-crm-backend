@@ -7,9 +7,10 @@ import { LocalAttachmentStorageService } from './storage/local-attachment-storag
 import { MinioAttachmentStorageService } from './storage/minio-attachment-storage.service';
 import { QuotaModule } from '../quota/quota.module';
 import { CollaborationModule } from '../collaboration/collaboration.module';
+import { ExecutionAccessModule } from '../execution/execution-access.module';
 
 @Module({
-  imports: [QuotaModule, CollaborationModule],
+  imports: [QuotaModule, CollaborationModule, ExecutionAccessModule],
   controllers: [AttachmentsController],
   providers: [
     AttachmentsService,

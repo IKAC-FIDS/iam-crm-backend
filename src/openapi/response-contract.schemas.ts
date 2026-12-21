@@ -5,6 +5,7 @@ import {
   Priority,
   TaskStatus,
 } from "@prisma/client";
+import { EXECUTION_RESPONSE_SCHEMAS, EXECUTION_SUCCESS_PAYLOADS } from "../execution/execution.openapi";
 
 type Schema = Record<string, any>;
 
@@ -146,6 +147,7 @@ const taskScalarProperties: Schema = {
 };
 
 export const RESPONSE_CONTRACT_SCHEMAS: Record<string, Schema> = {
+  ...EXECUTION_RESPONSE_SCHEMAS,
   UserSummary: {
     type: "object",
     required: ["id", "fullName"],
@@ -527,8 +529,9 @@ export const RESPONSE_CONTRACT_SCHEMAS: Record<string, Schema> = {
 
 export const TYPED_SUCCESS_PAYLOADS: Record<
   string,
-  { schema: Schema; paginated?: boolean }
+  { schema: Schema; paginated?: boolean; metaSchema?: Schema }
 > = {
+  ...EXECUTION_SUCCESS_PAYLOADS,
   "GET /api/companies": {
     schema: { $ref: "#/components/schemas/CompanyListItem" },
     paginated: true,
