@@ -45,6 +45,9 @@ export class CustomerRequestsService {
   async portalType(id: string, p: PortalPrincipal) { const row = await this.prisma.customerRequestType.findFirst({ where: { id, ...this.availableTypeWhere(p) }, select: this.portalTypeSelect() }); if (!row) throw new NotFoundException('Request type not found'); return row; }
   async createPortalRequest(dto: CreatePortalRequestDto, p: PortalPrincipal) {
     const type = await this.portalType(dto.requestTypeId, p), version = type.currentPublishedVersion!, answers = validateCustomerRequestAnswers(version.schema, dto.answers ?? {}, true);
+    if (parseCustomerRequestFormSchema(version.schema).fields.some(f => ['PDF', 'IMAGE'].includes(f.type) && answers[f.key])) {
+      throw new BadRequestException('ابتدا پیش‌نویس را ذخیره کنید');
+    }
     return this.prisma.$transaction(async tx => { const row = await tx.customerRequest.create({ data: { organizationId: p.organizationId, companyId: p.companyId, requestTypeId: type.id, formVersionId: version.id, creatorUserId: p.userId, creatorMembershipId: p.membershipId, title: dto.title.trim(), answers: answers as Prisma.InputJsonValue } }); await tx.customerRequestStatusHistory.create({ data: { organizationId: p.organizationId, companyId: p.companyId, requestId: row.id, newStatus: 'DRAFT', actorType: 'CUSTOMER', actorId: p.userId } }); await this.audit.record({ actorId: p.userId, actorMembershipId: p.membershipId, organizationId: p.organizationId, entityType: 'customer-request', entityId: row.id, action: 'customer_request.created', metadata: { companyId: p.companyId, requestTypeId: type.id, formVersionId: version.id } }, tx); return this.portalView(row.id, p, tx); });
   }
   async updateDraft(id: string, dto: UpdateDraftDto, p: PortalPrincipal) {
@@ -54,6 +57,23 @@ export class CustomerRequestsService {
     return this.prisma.$transaction(async tx => {
       const changed = await tx.customerRequest.updateMany({ where: { id, organizationId: p.organizationId, companyId: p.companyId, creatorMembershipId: p.membershipId, status: 'DRAFT', revision: dto.expectedRevision }, data: { ...(dto.title && { title: dto.title.trim() }), answers: answers as Prisma.InputJsonValue, revision: { increment: 1 } } });
       if (changed.count !== 1) throw new ConflictException('درخواست تغییر کرده است؛ پیش از ویرایش، اطلاعات را تازه‌سازی کنید');
+      for (const field of parseCustomerRequestFormSchema(row.formVersion.schema).fields) {
+        if (!['PDF', 'IMAGE'].includes(field.type)) continue;
+        const scope = { requestId: id, organizationId: p.organizationId, companyId: p.companyId,
+          membershipId: p.membershipId, authorId: p.userId, principalType: 'FORM:' + field.key, deletedAt: null };
+        const fileId = answers[field.key];
+        if (typeof fileId === 'string') {
+          const saved = await tx.customerRequestMessageFile.updateMany({
+            where: { ...scope, id: fileId, expiresAt: { gt: new Date() } },
+            data: { expiresAt: new Date('9999-12-31T00:00:00Z') },
+          });
+          if (saved.count !== 1) throw new BadRequestException('فایل معتبر نیست یا منقضی شده است');
+        }
+        const previous = (row.answers as Record<string, unknown> | null)?.[field.key];
+        if (typeof previous === 'string' && previous !== fileId) {
+          await tx.customerRequestMessageFile.updateMany({ where: { ...scope, id: previous }, data: { deletedAt: new Date() } });
+        }
+      }
       return this.portalView(id, p, tx);
     });
   }

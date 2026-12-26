@@ -76,3 +76,19 @@ describe('Stage 3 company-scoped authorization', () => {
   it('returns not found instead of disclosing cross-company IDs', async () => { const { value } = service(); await expect(value.portalDetail('foreign-id', principal)).rejects.toBeInstanceOf(NotFoundException); });
   it('allows only customer admins to manage sharing', async () => { const { value } = service(); await expect(value.listShares('r1', principal)).rejects.toBeInstanceOf(ForbiddenException); });
 });
+
+describe('form file fields', () => {
+  const form = { fields: [
+    { key: 'document', type: 'PDF', label: 'مدرک', required: true },
+    { key: 'photo', type: 'IMAGE', label: 'تصویر' },
+  ] };
+  const id = '0c7dce78-0073-4f20-9d8f-cc4ce10b3687';
+  it('allows an empty draft but requires the PDF for submission', () => {
+    expect(validateCustomerRequestAnswers(form, {}, true)).toEqual({});
+    expect(() => validateCustomerRequestAnswers(form, {})).toThrow(BadRequestException);
+    expect(validateCustomerRequestAnswers(form, { document: id })).toEqual({ document: id });
+  });
+  it.each([['file.pdf'], [id, id], 'https://example.org/a.png'])('rejects invalid file references', photo => {
+    expect(() => validateCustomerRequestAnswers(form, { document: id, photo })).toThrow(BadRequestException);
+  });
+});

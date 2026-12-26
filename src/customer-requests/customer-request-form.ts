@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 export const CUSTOMER_REQUEST_FIELD_TYPES = [
-  'TEXT', 'TEXTAREA', 'NUMBER', 'EMAIL', 'PHONE', 'DATE',
+  'PDF', 'IMAGE', 'TEXT', 'TEXTAREA', 'NUMBER', 'EMAIL', 'PHONE', 'DATE',
   'SELECT', 'MULTI_SELECT', 'RADIO', 'CHECKBOX', 'BOOLEAN', 'INFO', 'SECTION',
 ] as const;
 export type CustomerRequestFieldType = (typeof CUSTOMER_REQUEST_FIELD_TYPES)[number];
@@ -88,6 +88,9 @@ export function validateCustomerRequestAnswers(schemaInput: unknown, input: unkn
     if (!visible) { if (!empty) fail('ارسال پاسخ برای فیلد پنهان مجاز نیست.', field.key); continue; }
     if (required && empty && !allowIncomplete) fail('تکمیل این فیلد الزامی است.', field.key);
     if (empty) continue;
+    if (field.type === 'PDF' || field.type === 'IMAGE') {
+      if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) fail('شناسه فایل معتبر نیست.', field.key);
+    }
     const options = new Set(field.options?.map((o) => o.value) ?? []);
     if (['TEXT', 'TEXTAREA', 'EMAIL', 'PHONE', 'DATE', 'SELECT', 'RADIO'].includes(field.type) && typeof value !== 'string') fail('نوع پاسخ معتبر نیست.', field.key);
     if (typeof value === 'string') {
