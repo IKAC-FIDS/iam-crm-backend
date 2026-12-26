@@ -1,17 +1,25 @@
 import { BadRequestException } from '@nestjs/common';
-import { CustomerRequestStatus } from '@prisma/client';
+import { CustomerRequestStatus, Prisma } from '@prisma/client';
 
-const transitions: Record<CustomerRequestStatus, readonly CustomerRequestStatus[]> = {
-  DRAFT: ['SUBMITTED', 'CANCELLED'],
-  SUBMITTED: ['UNDER_REVIEW', 'CANCELLED'],
-  UNDER_REVIEW: ['IN_PROGRESS', 'WAITING_FOR_CUSTOMER', 'RESOLVED', 'CANCELLED'],
-  IN_PROGRESS: ['WAITING_FOR_CUSTOMER', 'RESOLVED', 'CANCELLED'],
-  WAITING_FOR_CUSTOMER: ['IN_PROGRESS', 'RESOLVED', 'CANCELLED'],
-  RESOLVED: ['IN_PROGRESS', 'CLOSED'],
-  CLOSED: [], CANCELLED: [],
-};
-export function assertCustomerRequestTransition(from: CustomerRequestStatus, to: CustomerRequestStatus) {
-  if (!transitions[from].includes(to)) throw new BadRequestException({ code: 'INVALID_REQUEST_STATUS_TRANSITION', message: `Transition from ${from} to ${to} is not permitted` });
+export async function requestTransitions(db: Prisma.TransactionClient, row: {
+  organizationId: string; executionPipelineId: string | null; executionStageId: string | null; status: CustomerRequestStatus;
+}) {
+  if (!row.executionPipelineId || !row.executionStageId || !['SUBMITTED', 'IN_PROGRESS'].includes(row.status)) return [];
+  return db.executionTransition.findMany({
+    where: {
+      organizationId: row.organizationId, pipelineId: row.executionPipelineId, fromStageId: row.executionStageId,
+      isActive: true, pipeline: { isActive: true }, fromStage: { isActive: true, outcome: null },
+      toStage: { isActive: true },
+    },
+    select: { requireNote: true, toStage: { select: { id: true, name: true, outcome: true } } },
+  });
 }
-export function allowedCustomerRequestTransitions(status: CustomerRequestStatus) { return [...transitions[status]]; }
+
+export function destination(edges: Awaited<ReturnType<typeof requestTransitions>>, id: string, note?: string) {
+  const edge = edges.find(item => item.toStage.id === id);
+  if (!edge) throw new BadRequestException('مسیر انتقال مجاز نیست');
+  if (edge.requireNote && !note?.trim()) throw new BadRequestException('توضیح انتقال الزامی است');
+  return edge.toStage;
+}
+
 export function customerMayCancel(status: CustomerRequestStatus, ownsRequest: boolean, isAdmin: boolean) { return (status === 'DRAFT' || status === 'SUBMITTED') && (ownsRequest || isAdmin); }

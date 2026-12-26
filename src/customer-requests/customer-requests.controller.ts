@@ -15,6 +15,7 @@ import { ConfigureAvailabilityDto, CreateLinkedOpportunityDto, CreateLinkedTaskD
 export class InternalRequestTypesController {
   constructor(private service: CustomerRequestsService) {}
   @Get() @Permissions('customer-request-type:view') list(@Query() q: RequestTypeListDto, @CurrentUser() u: CurrentUserPayload) { return this.service.listTypesInternal(u, q.includeRetired); }
+  @Get('pipelines') @Permissions('customer-request-type:manage') pipelines(@CurrentUser() u: CurrentUserPayload) { return this.service.pipelines(u); }
   @Post() @Permissions('customer-request-type:manage') create(@Body() d: CreateRequestTypeDto, @CurrentUser() u: CurrentUserPayload) { return this.service.createType(d, u); }
   @Patch(':id') @Permissions('customer-request-type:manage') update(@Param('id') id: string, @Body() d: UpdateRequestTypeDto, @CurrentUser() u: CurrentUserPayload) { return this.service.updateType(id, d, u); }
   @Patch(':id/availability') @Permissions('customer-request-type:manage') availability(@Param('id') id: string, @Body() d: ConfigureAvailabilityDto, @CurrentUser() u: CurrentUserPayload) { return this.service.configureAvailability(id, d, u); }

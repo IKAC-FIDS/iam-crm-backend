@@ -145,6 +145,12 @@ export class ExecutionPipelinesService {
       if (next.isInitial && (!next.isActive || next.outcome)) throw new BadRequestException('مرحله آغازین باید فعال و غیرپایانی باشد');
       if (next.isInitial && pipeline.stages.some(s => s.id !== stageId && s.isInitial)) throw new ConflictException('پایپلاین فقط یک مرحله آغازین دارد');
       const used = await tx.executionCase.count({ where: { organizationId: pipeline.organizationId, stageId } });
+      const requestUse = await tx.customerRequest.count({
+        where: { organizationId: pipeline.organizationId, executionStageId: stageId, status: { in: ['SUBMITTED', 'IN_PROGRESS'] } },
+      });
+      if (requestUse && (!next.isActive || next.outcome !== before.outcome)) {
+        throw new ConflictException('درخواست باز در این مرحله وجود دارد');
+      }
       const historicalUse = await tx.executionCaseHistory.count({ where: {
         organizationId: pipeline.organizationId, case: { pipelineId: id },
         OR: [{ metadata: { path: ['fromStageId'], equals: stageId } }, { metadata: { path: ['toStageId'], equals: stageId } }],

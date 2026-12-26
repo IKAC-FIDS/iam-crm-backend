@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CustomerRole } from '@prisma/client';
-import { assertCustomerRequestTransition, allowedCustomerRequestTransitions } from '../src/customer-requests/customer-request-lifecycle';
+import { destination, requestTransitions } from '../src/customer-requests/customer-request-lifecycle';
 import { parseCustomerRequestFormSchema, validateCustomerRequestAnswers } from '../src/customer-requests/customer-request-form';
 import { CustomerRequestsService } from '../src/customer-requests/customer-requests.service';
 import { communicationOpen, mayCustomerReply, mayDownloadRequestFile, portalMessagePredicate } from '../src/customer-requests/customer-request-communication.policy';
@@ -51,8 +51,20 @@ describe('Stage 3 request lifecycle', () => {
     expect(mayDownloadRequestFile('r1', true, null)).toBe(false);
     expect(mayDownloadRequestFile('r1', true, { requestId: 'r1', visibility: 'CUSTOMER_VISIBLE' })).toBe(true);
   });
-  it('allows configured transitions', () => { expect(() => assertCustomerRequestTransition('DRAFT', 'SUBMITTED')).not.toThrow(); expect(allowedCustomerRequestTransitions('RESOLVED')).toEqual(['IN_PROGRESS', 'CLOSED']); });
-  it('rejects skipped and terminal transitions', () => { expect(() => assertCustomerRequestTransition('DRAFT', 'CLOSED')).toThrow(BadRequestException); expect(() => assertCustomerRequestTransition('CLOSED', 'IN_PROGRESS')).toThrow(BadRequestException); });
+  it('uses only active edges from the current stage and checks required notes', async () => {
+    const edge = { requireNote: true, toStage: { id: 'target', name: 'بررسی', outcome: null } };
+    const findMany = jest.fn().mockResolvedValue([edge]);
+    const row = { organizationId: 'org', executionPipelineId: 'pipeline', executionStageId: 'start', status: 'SUBMITTED' as const };
+    const db = { executionTransition: { findMany } } as any;
+    const edges = await requestTransitions(db, row);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      organizationId: 'org', pipelineId: 'pipeline', fromStageId: 'start', isActive: true,
+    }) }));
+    expect(() => destination(edges, 'other', 'note')).toThrow(BadRequestException);
+    expect(() => destination(edges, 'target')).toThrow(BadRequestException);
+    expect(destination(edges, 'target', 'note')).toEqual(edge.toStage);
+    expect(await requestTransitions(db, { ...row, status: 'CLOSED' })).toEqual([]);
+  });
 });
 
 describe('Stage 3 company-scoped authorization', () => {

@@ -1419,6 +1419,8 @@ model CustomerCompanyMembership {
 }
 
 model CustomerRequestType {
+  executionPipelineId String?
+  executionPipeline ExecutionPipeline? @relation(fields: [executionPipelineId, organizationId], references: [id, organizationId], onDelete: Restrict)
   id                        String                                   @id @default(uuid())
   organizationId            String
   organization              Organization                             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1482,6 +1484,9 @@ model CustomerRequestTypeCompanyAvailability {
 }
 
 model CustomerRequest {
+  executionPipelineId String?
+  executionStageId String?
+  executionStage ExecutionStage? @relation(fields: [executionStageId, executionPipelineId, organizationId], references: [id, pipelineId, organizationId], onDelete: Restrict)
   messages CustomerRequestMessage[]
   messageFiles CustomerRequestMessageFile[]
   conversationReads CustomerRequestRead[]
@@ -1699,6 +1704,7 @@ model CustomerRequestCrmCreationAttempt {
 }
 
 model CustomerRequestStatusHistory {
+  stageName String?
   id                         String                   @id @default(uuid())
   organizationId             String
   organization               Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -4784,6 +4790,7 @@ enum ExecutionStageOutcome {
 }
 
 model ExecutionPipeline {
+  requestTypes CustomerRequestType[]
   id String @id @default(uuid())
   organizationId String
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -4807,6 +4814,7 @@ model ExecutionPipeline {
 }
 
 model ExecutionStage {
+  requests CustomerRequest[]
   id String @id @default(uuid())
   organizationId String
   pipelineId String

@@ -5,7 +5,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import type { CurrentUserPayload } from '../common/decorators/current-user.decorator';
 import type { PortalPrincipal } from '../customer-access/portal-principal';
 import { CustomerRequestsService } from './customer-requests.service';
-import { assertCustomerRequestTransition, allowedCustomerRequestTransitions } from './customer-request-lifecycle';
+
 import { communicationOpen, mayCustomerReply, portalMessagePredicate } from './customer-request-communication.policy';
 import { CreateInternalRequestMessageDto, CreateRequestMessageDto, RequestCommunicationActionDto, RequestCommunicationPageDto, RequestMessageDto } from './dto/request-communication.dto';
 import { RequestCommunicationEventsService, RequestEventKind, requestEventLabel } from './request-communication-events.service';
@@ -46,10 +46,9 @@ export class RequestCommunicationService {
   }
 
   actions(request: { status: Parameters<typeof communicationOpen>[0]; creatorMembershipId: string }, actor: RequestActor) {
-    const owner = actor.portal && (request.creatorMembershipId === actor.portal.membershipId || actor.portal.role === 'CUSTOMER_ADMIN');
-    const transitions = allowedCustomerRequestTransitions(request.status);
+
     const internalWrite = Boolean(actor.internal?.tenantContext?.permissions.includes('customer-request:manage'));
-    return { reply: actor.portal ? mayCustomerReply(request.status, request.creatorMembershipId, actor.portal.membershipId, actor.portal.role) : internalWrite && communicationOpen(request.status), upload: actor.portal ? mayCustomerReply(request.status, request.creatorMembershipId, actor.portal.membershipId, actor.portal.role) : internalWrite && communicationOpen(request.status), requestInformation: internalWrite && transitions.includes('WAITING_FOR_CUSTOMER'), resolve: internalWrite && transitions.includes('RESOLVED'), confirmResolution: Boolean(owner && request.status === 'RESOLVED'), reopen: Boolean(owner && request.status === 'RESOLVED') };
+    return { reply: actor.portal ? mayCustomerReply(request.status, request.creatorMembershipId, actor.portal.membershipId, actor.portal.role) : internalWrite && communicationOpen(request.status), upload: actor.portal ? mayCustomerReply(request.status, request.creatorMembershipId, actor.portal.membershipId, actor.portal.role) : internalWrite && communicationOpen(request.status), requestInformation: false, resolve: false, confirmResolution: false, reopen: false };
   }
 
   async post(id: string, dto: CreateRequestMessageDto | CreateInternalRequestMessageDto | RequestCommunicationActionDto, actor: RequestActor, action: 'MESSAGE' | 'INFORMATION_REQUESTED' | 'RESOLVED' | 'CLOSED' | 'REOPENED' = 'MESSAGE'): Promise<RequestMessageDto> {
@@ -68,32 +67,19 @@ export class RequestCommunicationService {
       const allowed = this.actions(request, actor);
       if (!allowed.reply || !communicationOpen(request.status)) throw new ForbiddenException('این درخواست فقط خواندنی است یا مجوز پاسخ ندارید');
       if (action !== 'MESSAGE' && (!('expectedRevision' in dto) || dto.expectedRevision !== request.revision)) throw new ConflictException('وضعیت درخواست تغییر کرده است؛ اطلاعات را تازه‌سازی کنید');
-      if ((action === 'INFORMATION_REQUESTED' || action === 'RESOLVED') && actor.portal) throw new ForbiddenException('این اقدام فقط برای کارکنان مجاز است');
-      if ((action === 'INFORMATION_REQUESTED' && !allowed.requestInformation) || (action === 'RESOLVED' && !allowed.resolve)) throw new ConflictException('این انتقال در وضعیت فعلی مجاز نیست');
-      if ((action === 'CLOSED' || action === 'REOPENED') && (!actor.portal || !allowed.confirmResolution)) throw new ForbiddenException('تأیید یا بازگشایی فقط برای مالک یا مدیر مشتری و درخواست حل‌شده مجاز است');
-      let nextStatus = request.status;
-      if (action === 'INFORMATION_REQUESTED') nextStatus = 'WAITING_FOR_CUSTOMER';
-      else if (action === 'RESOLVED') nextStatus = 'RESOLVED';
-      else if (action === 'CLOSED') nextStatus = 'CLOSED';
-      else if (action === 'REOPENED' || (actor.portal && request.status === 'WAITING_FOR_CUSTOMER')) nextStatus = 'IN_PROGRESS';
-      if (nextStatus !== request.status) assertCustomerRequestTransition(request.status, nextStatus);
-      let statusHistoryId: string | null = null;
+      if (action !== 'MESSAGE') throw new ConflictException('تغییر مرحله فقط از پایپلاین درخواست انجام می‌شود');
       if (visibility === 'CUSTOMER_VISIBLE') {
-        const changed = await tx.customerRequest.updateMany({ where: { id, revision: request.revision, status: request.status }, data: { revision: { increment: 1 }, status: nextStatus, closedAt: nextStatus === 'CLOSED' ? new Date() : null } });
+        const changed = await tx.customerRequest.updateMany({ where: { id, revision: request.revision, status: request.status }, data: { revision: { increment: 1 } } });
         if (changed.count !== 1) throw new ConflictException('درخواست هم‌زمان تغییر کرده است');
       }
-      if (nextStatus !== request.status) {
-        const history = await tx.customerRequestStatusHistory.create({ data: { organizationId: scope.organizationId, companyId: scope.companyId, requestId: id, previousStatus: request.status, newStatus: nextStatus, actorType: identity.principalType, actorId: identity.authorId, customerVisibleExplanation: body } });
-        statusHistoryId = history.id;
-      }
       const user = await tx.user.findUniqueOrThrow({ where: { id: identity.authorId }, select: { fullName: true } });
-      const row = await tx.customerRequestMessage.create({ data: { requestId: id, organizationId: scope.organizationId, companyId: scope.companyId, ...identity, authorName: actor.portal ? user.fullName : 'پشتیبانی', visibility, body, kind: action, clientRequestId: dto.clientRequestId, statusHistoryId }, select: { ...safeMessageSelect, id: true } });
+      const row = await tx.customerRequestMessage.create({ data: { requestId: id, organizationId: scope.organizationId, companyId: scope.companyId, ...identity, authorName: actor.portal ? user.fullName : 'پشتیبانی', visibility, body, kind: action, clientRequestId: dto.clientRequestId }, select: { ...safeMessageSelect, id: true } });
       const attachmentIds = [...new Set(dto.attachmentIds ?? [])];
       if (attachmentIds.length) {
         const attached = await tx.customerRequestMessageFile.updateMany({ where: { id: { in: attachmentIds }, requestId: id, organizationId: scope.organizationId, companyId: scope.companyId, authorId: identity.authorId, membershipId: identity.membershipId, principalType: identity.principalType, messageId: null, deletedAt: null, expiresAt: { gt: new Date() } }, data: { messageId: row.id } });
         if (attached.count !== attachmentIds.length) throw new ForbiddenException('پیوست معتبر و متعلق به این درخواست و فرستنده نیست');
       }
-      const event: RequestEventKind = action === 'MESSAGE' ? actor.portal ? request.status === 'WAITING_FOR_CUSTOMER' ? 'CUSTOMER_RESPONSE' : 'MESSAGE' : 'RESPONSE' : action;
+      const event: RequestEventKind = actor.portal ? 'MESSAGE' : 'RESPONSE';
       if (visibility === 'CUSTOMER_VISIBLE') await this.events.record(tx, request, event, `message:${row.id}`, identity.authorId);
       await this.audit.record({ actorId: identity.authorId, organizationId: scope.organizationId, entityType: 'customer-request-message', entityId: row.id, action: 'customer_request.message_created', metadata: { requestId: id, companyId: scope.companyId, visibility, kind: action, attachmentCount: attachmentIds.length } }, tx);
       return { row: await tx.customerRequestMessage.findUniqueOrThrow({ where: { id: row.id }, select: safeMessageSelect }), event: visibility === 'CUSTOMER_VISIBLE' ? event : null };

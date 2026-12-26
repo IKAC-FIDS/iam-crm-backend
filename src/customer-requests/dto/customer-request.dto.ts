@@ -16,6 +16,7 @@ export class CreateRequestTypeDto {
   @IsOptional() @IsEnum(CustomerRequestRoutingDestination) defaultRoutingDestination?: CustomerRequestRoutingDestination;
 }
 export class UpdateRequestTypeDto {
+  @IsOptional() @IsUUID() executionPipelineId?: string;
   @IsOptional() @IsString() @Length(1, 160) displayName?: string;
   @IsOptional() @IsString() @Length(0, 2000) description?: string;
   @IsOptional() @IsObject() presentation?: Record<string, unknown>;
@@ -67,7 +68,7 @@ export class PortalRequestListDto {
 }
 export class UpdateRequestStatusDto {
   @ApiPropertyOptional({ minimum: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) expectedRevision?: number;
-  @IsEnum(CustomerRequestStatus) status!: CustomerRequestStatus;
+  @IsUUID() toStageId!: string;
   @IsOptional() @IsString() @Length(0, 2000) customerVisibleExplanation?: string;
   @IsOptional() @IsString() @Length(0, 2000) internalReason?: string;
 }
