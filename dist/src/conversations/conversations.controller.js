@@ -36,6 +36,9 @@ let ConversationsController = class ConversationsController {
     companyHub(companyId, user) {
         return this.conversations.findCompanyHub(companyId, user);
     }
+    findChanges(entityType, entityId, query, user) {
+        return this.conversations.findChanges(entityType, entityId, query, user);
+    }
     find(entityType, entityId, query, user) {
         return this.conversations.find(entityType, entityId, query, user);
     }
@@ -89,6 +92,17 @@ __decorate([
     __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", void 0)
 ], ConversationsController.prototype, "companyHub", null);
+__decorate([
+    (0, common_1.Get)(':entityType/:entityId/changes'),
+    openapi.ApiResponse({ status: 200, type: Object }),
+    __param(0, (0, common_1.Param)('entityType')),
+    __param(1, (0, common_1.Param)('entityId')),
+    __param(2, (0, common_1.Query)()),
+    __param(3, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, conversation_dto_1.FindConversationChangesDto, Object]),
+    __metadata("design:returntype", void 0)
+], ConversationsController.prototype, "findChanges", null);
 __decorate([
     (0, common_1.Get)(':entityType/:entityId'),
     openapi.ApiResponse({ status: 200, type: Object }),

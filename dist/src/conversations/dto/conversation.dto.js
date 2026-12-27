@@ -9,18 +9,29 @@ var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.UpdateConversationStatusDto = exports.UpdateConversationMessageDto = exports.AskConversationBotDto = exports.ConversationReferenceDto = exports.CreateConversationMessageDto = exports.FindConversationReferenceOptionsDto = exports.FindConversationMentionOptionsDto = exports.FindConversationDto = void 0;
+exports.UpdateConversationStatusDto = exports.UpdateConversationMessageDto = exports.AskConversationBotDto = exports.ConversationReferenceDto = exports.CreateConversationMessageDto = exports.FindConversationReferenceOptionsDto = exports.FindConversationMentionOptionsDto = exports.FindConversationChangesDto = exports.FindConversationDto = void 0;
 const openapi = require("@nestjs/swagger");
 const client_1 = require("@prisma/client");
 const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
 const pagination_dto_1 = require("../../common/dto/pagination.dto");
+const api_date_string_validator_1 = require("../../common/validators/api-date-string.validator");
 class FindConversationDto extends pagination_dto_1.PaginationDto {
     static _OPENAPI_METADATA_FACTORY() {
         return {};
     }
 }
 exports.FindConversationDto = FindConversationDto;
+class FindConversationChangesDto {
+    static _OPENAPI_METADATA_FACTORY() {
+        return { since: { required: true, type: () => String } };
+    }
+}
+exports.FindConversationChangesDto = FindConversationChangesDto;
+__decorate([
+    (0, api_date_string_validator_1.IsApiDateString)(),
+    __metadata("design:type", String)
+], FindConversationChangesDto.prototype, "since", void 0);
 class FindConversationMentionOptionsDto {
     static _OPENAPI_METADATA_FACTORY() {
         return { search: { required: false, type: () => String, maxLength: 100 } };
