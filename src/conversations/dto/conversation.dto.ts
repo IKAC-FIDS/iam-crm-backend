@@ -2,8 +2,14 @@ import { ConversationMessageReferenceType, ConversationMessageType, Conversation
 import { ArrayMaxSize, ArrayUnique, IsArray, IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaginationDto } from '../../common/dto/pagination.dto';
+import { IsApiDateString } from '../../common/validators/api-date-string.validator';
 
 export class FindConversationDto extends PaginationDto {}
+
+export class FindConversationChangesDto {
+  @IsApiDateString()
+  since!: string;
+}
 
 export class FindConversationMentionOptionsDto {
   @IsOptional()

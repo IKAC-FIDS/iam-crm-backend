@@ -6,7 +6,7 @@ import { getCurrentOrganizationId, tenantScope } from '../common/tenant/tenant-s
 import { NotificationCoreService } from '../notification-core/notification-core.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConversationAccessService } from './conversation-access.service';
-import { CreateConversationMessageDto, FindConversationDto, FindConversationMentionOptionsDto, UpdateConversationMessageDto, UpdateConversationStatusDto } from './dto/conversation.dto';
+import { CreateConversationMessageDto, FindConversationChangesDto, FindConversationDto, FindConversationMentionOptionsDto, UpdateConversationMessageDto, UpdateConversationStatusDto } from './dto/conversation.dto';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { CrmAssistantService } from '../crm-assistant/crm-assistant.service';
 import { AskConversationBotDto } from './dto/conversation.dto';
@@ -136,6 +136,7 @@ export class ConversationsService {
         where: {
           organizationId,
           isActive: true,
+          principalType: 'INTERNAL',
           id: { not: user.userId },
           ...(search
             ? {
@@ -160,12 +161,13 @@ export class ConversationsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const organizationId = getCurrentOrganizationId(user);
+    const syncedAt = new Date();
     return this.prisma.withTenantTransaction(tenantScope.require(user), async (tx) => {
       const thread = await tx.conversationThread.findUnique({
         where: { organizationId_entityType_entityId: { organizationId, entityType, entityId } },
         include: { participants: { where: { userId: user.userId }, select: { lastReadAt: true } } },
       });
-      if (!thread) return { thread: null, messages: [], unreadCount: 0, meta: this.meta(0, page, limit) };
+      if (!thread) return { thread: null, messages: [], unreadCount: 0, meta: this.meta(0, page, limit), syncedAt: syncedAt.toISOString() };
       const participant = thread.participants[0];
       const where = { threadId: thread.id, organizationId };
       const [messages, total, unreadCount] = await Promise.all([
@@ -174,7 +176,35 @@ export class ConversationsService {
         tx.conversationMessage.count({ where: { ...where, OR: [{ authorId: { not: user.userId } }, { authorId: null }], deletedAt: null, ...(participant?.lastReadAt ? { createdAt: { gt: participant.lastReadAt } } : {}) } }),
       ]);
       const presented = await this.withAttachments(tx, organizationId, messages.reverse().map(this.presentMessage));
-      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, meta: this.meta(total, page, limit) };
+      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, meta: this.meta(total, page, limit), syncedAt: syncedAt.toISOString() };
+    });
+  }
+
+  async findChanges(entityType: ConversationEntityType, entityId: string, query: FindConversationChangesDto, user: CurrentUserPayload) {
+    this.assertEntityType(entityType);
+    await this.access.assertReadable(entityType, entityId, user);
+    const since = new Date(query.since);
+    if (Number.isNaN(since.getTime())) throw new BadRequestException('since must be a valid ISO date-time.');
+    const organizationId = getCurrentOrganizationId(user);
+    const syncedAt = new Date();
+    return this.prisma.withTenantTransaction(tenantScope.require(user), async (tx) => {
+      const thread = await tx.conversationThread.findUnique({
+        where: { organizationId_entityType_entityId: { organizationId, entityType, entityId } },
+        include: { participants: { where: { userId: user.userId }, select: { lastReadAt: true } } },
+      });
+      if (!thread) return { thread: null, messages: [], unreadCount: 0, syncedAt: syncedAt.toISOString() };
+      const participant = thread.participants[0];
+      const where = { threadId: thread.id, organizationId };
+      const [messages, unreadCount] = await Promise.all([
+        tx.conversationMessage.findMany({
+          where: { ...where, OR: [{ createdAt: { gt: since } }, { updatedAt: { gt: since } }] },
+          include: messageInclude,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+        tx.conversationMessage.count({ where: { ...where, OR: [{ authorId: { not: user.userId } }, { authorId: null }], deletedAt: null, ...(participant?.lastReadAt ? { createdAt: { gt: participant.lastReadAt } } : {}) } }),
+      ]);
+      const presented = await this.withAttachments(tx, organizationId, messages.map(this.presentMessage));
+      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, syncedAt: syncedAt.toISOString() };
     });
   }
 
@@ -283,7 +313,7 @@ export class ConversationsService {
       const requestedMentionIds = [...new Set(dto.mentionedUserIds ?? [])].filter((id) => id !== user.userId);
       const mentionableUsers = requestedMentionIds.length
         ? await tx.user.findMany({
-            where: { id: { in: requestedMentionIds }, organizationId, isActive: true, ...(entityType === ConversationEntityType.COLLABORATION_CHANNEL ? { collaborationMemberships: { some: { channelId: entityId } } } : {}) },
+            where: { id: { in: requestedMentionIds }, organizationId, principalType: 'INTERNAL', isActive: true, ...(entityType === ConversationEntityType.COLLABORATION_CHANNEL ? { collaborationMemberships: { some: { channelId: entityId } } } : {}) },
             select: { id: true },
           })
         : [];

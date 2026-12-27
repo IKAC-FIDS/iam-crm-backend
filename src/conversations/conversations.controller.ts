@@ -5,7 +5,7 @@ import { ConversationEntityType } from '@prisma/client';
 import { CurrentUser, CurrentUserPayload } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
-import { AskConversationBotDto, CreateConversationMessageDto, FindConversationDto, FindConversationMentionOptionsDto, FindConversationReferenceOptionsDto, UpdateConversationMessageDto, UpdateConversationStatusDto } from './dto/conversation.dto';
+import { AskConversationBotDto, CreateConversationMessageDto, FindConversationChangesDto, FindConversationDto, FindConversationMentionOptionsDto, FindConversationReferenceOptionsDto, UpdateConversationMessageDto, UpdateConversationStatusDto } from './dto/conversation.dto';
 import { ConversationsService } from './conversations.service';
 import { ConversationReferenceOptionsService } from './conversation-reference-options.service';
 
@@ -23,6 +23,11 @@ export class ConversationsController {
   @Get('company-hub/:companyId')
   companyHub(@Param('companyId') companyId: string, @CurrentUser() user: CurrentUserPayload) {
     return this.conversations.findCompanyHub(companyId, user);
+  }
+
+  @Get(':entityType/:entityId/changes')
+  findChanges(@Param('entityType') entityType: ConversationEntityType, @Param('entityId') entityId: string, @Query() query: FindConversationChangesDto, @CurrentUser() user: CurrentUserPayload) {
+    return this.conversations.findChanges(entityType, entityId, query, user);
   }
 
   @Get(':entityType/:entityId')

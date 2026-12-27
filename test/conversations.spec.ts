@@ -189,6 +189,64 @@ describe('Conversation architecture', () => {
     expect(result.meta).toMatchObject({ total: 150, hasNext: true });
   });
 
+  it('returns only messages created or updated after the sync cursor', async () => {
+    const since = new Date('2026-10-08T08:00:00.000Z');
+    const message = {
+      id: 'message-new',
+      createdAt: new Date('2026-10-08T08:05:00.000Z'),
+      updatedAt: new Date('2026-10-08T08:05:00.000Z'),
+      body: 'پیام جدید',
+      deletedAt: null,
+      author: { id: 'user-2', fullName: 'کاربر' },
+      parentMessage: null,
+      references: [],
+    };
+    const tx = {
+      conversationThread: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'thread-1',
+          status: 'OPEN',
+          createdById: 'user-1',
+          createdAt: new Date('2026-10-01T08:00:00.000Z'),
+          updatedAt: new Date('2026-10-08T08:05:00.000Z'),
+          participants: [],
+        }),
+      },
+      conversationMessage: {
+        findMany: jest.fn().mockResolvedValue([message]),
+        count: jest.fn().mockResolvedValue(3),
+      },
+    };
+    const prisma = { withTenantTransaction: jest.fn((_tenant, callback) => callback(tx)) };
+    const access = { assertReadable: jest.fn().mockResolvedValue({}) };
+    const conversations = new ConversationsService(prisma as never, access as never, {} as never, {} as never, {} as never, {} as never);
+    const scopedUser = tenantUser({ userId: 'user-1', email: 'u@example.com', role: 'REP' as never, organizationId: 'org-1' } as never);
+
+    const result = await conversations.findChanges(
+      ConversationEntityType.COLLABORATION_CHANNEL,
+      'channel-1',
+      { since: since.toISOString() },
+      scopedUser,
+    );
+
+    expect(tx.conversationMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          threadId: 'thread-1',
+          organizationId: 'org-1',
+          OR: [{ createdAt: { gt: since } }, { updatedAt: { gt: since } }],
+        }),
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+    );
+    expect(result).toMatchObject({
+      thread: { id: 'thread-1', status: 'OPEN' },
+      unreadCount: 3,
+      syncedAt: expect.any(String),
+      messages: [expect.objectContaining({ id: 'message-new', body: 'پیام جدید' })],
+    });
+  });
+
   it('builds a company hub from direct, task and activity threads in batched queries', async () => {
     const tx = {
       company: { findFirst: jest.fn().mockResolvedValue({ id: 'company-1', legalName: 'شرکت', brandName: null }) },
