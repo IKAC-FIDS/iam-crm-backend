@@ -16,6 +16,10 @@ export class FindConversationMentionOptionsDto {
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @IsOptional()
+  @IsUUID()
+  channelId?: string;
 }
 export class FindConversationReferenceOptionsDto {
   @IsEnum(ConversationMessageReferenceType) type!: ConversationMessageReferenceType;

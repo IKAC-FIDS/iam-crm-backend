@@ -131,6 +131,9 @@ export class ConversationsService {
   async findMentionOptions(query: FindConversationMentionOptionsDto, user: CurrentUserPayload) {
     const organizationId = getCurrentOrganizationId(user);
     const search = query.search?.trim();
+    if (query.channelId) {
+      await this.access.assertReadable(ConversationEntityType.COLLABORATION_CHANNEL, query.channelId, user);
+    }
     const data = await this.prisma.withTenantTransaction(tenantScope.require(user), (tx) =>
       tx.user.findMany({
         where: {
@@ -138,6 +141,7 @@ export class ConversationsService {
           isActive: true,
           principalType: 'INTERNAL',
           id: { not: user.userId },
+          ...(query.channelId ? { collaborationMemberships: { some: { channelId: query.channelId } } } : {}),
           ...(search
             ? {
                 OR: [
@@ -167,7 +171,7 @@ export class ConversationsService {
         where: { organizationId_entityType_entityId: { organizationId, entityType, entityId } },
         include: { participants: { where: { userId: user.userId }, select: { lastReadAt: true } } },
       });
-      if (!thread) return { thread: null, messages: [], unreadCount: 0, meta: this.meta(0, page, limit), syncedAt: syncedAt.toISOString() };
+      if (!thread) return { thread: null, messages: [], unreadCount: 0, lastReadAt: null, meta: this.meta(0, page, limit), syncedAt: syncedAt.toISOString() };
       const participant = thread.participants[0];
       const where = { threadId: thread.id, organizationId };
       const [messages, total, unreadCount] = await Promise.all([
@@ -176,7 +180,7 @@ export class ConversationsService {
         tx.conversationMessage.count({ where: { ...where, OR: [{ authorId: { not: user.userId } }, { authorId: null }], deletedAt: null, ...(participant?.lastReadAt ? { createdAt: { gt: participant.lastReadAt } } : {}) } }),
       ]);
       const presented = await this.withAttachments(tx, organizationId, messages.reverse().map(this.presentMessage));
-      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, meta: this.meta(total, page, limit), syncedAt: syncedAt.toISOString() };
+      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, lastReadAt: participant?.lastReadAt?.toISOString() ?? null, meta: this.meta(total, page, limit), syncedAt: syncedAt.toISOString() };
     });
   }
 
@@ -192,7 +196,7 @@ export class ConversationsService {
         where: { organizationId_entityType_entityId: { organizationId, entityType, entityId } },
         include: { participants: { where: { userId: user.userId }, select: { lastReadAt: true } } },
       });
-      if (!thread) return { thread: null, messages: [], unreadCount: 0, syncedAt: syncedAt.toISOString() };
+      if (!thread) return { thread: null, messages: [], unreadCount: 0, lastReadAt: null, syncedAt: syncedAt.toISOString() };
       const participant = thread.participants[0];
       const where = { threadId: thread.id, organizationId };
       const [messages, unreadCount] = await Promise.all([
@@ -204,7 +208,7 @@ export class ConversationsService {
         tx.conversationMessage.count({ where: { ...where, OR: [{ authorId: { not: user.userId } }, { authorId: null }], deletedAt: null, ...(participant?.lastReadAt ? { createdAt: { gt: participant.lastReadAt } } : {}) } }),
       ]);
       const presented = await this.withAttachments(tx, organizationId, messages.map(this.presentMessage));
-      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, syncedAt: syncedAt.toISOString() };
+      return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, lastReadAt: participant?.lastReadAt?.toISOString() ?? null, syncedAt: syncedAt.toISOString() };
     });
   }
 

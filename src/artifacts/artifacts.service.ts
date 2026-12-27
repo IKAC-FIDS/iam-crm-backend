@@ -39,9 +39,8 @@ export class ArtifactsService {
 
     const page = query.page ?? 1, limit = query.limit ?? 20;
     const search = query.search?.trim();
-    const where: Prisma.FileAttachmentWhereInput = {
-      organizationId: getCurrentOrganizationId(user), deletedAt: null,
-      type: query.type, provider: query.provider,
+    const scopeWhere: Prisma.FileAttachmentWhereInput = {
+      organizationId: getCurrentOrganizationId(user), deletedAt: null, provider: query.provider,
       ...(search && { OR: [
         { name: { contains: search, mode: 'insensitive' } },
         { description: { contains: search, mode: 'insensitive' } },
@@ -52,11 +51,41 @@ export class ArtifactsService {
         entityType: query.entityType, entityId: query.entityId, relationType: query.relationType,
       } } } : {}),
     };
-    const [data, total] = await Promise.all([
+    const where: Prisma.FileAttachmentWhereInput = {
+      ...scopeWhere,
+      ...(query.type ? { type: query.type } : {}),
+      ...this.fileKindWhere(query.fileKind),
+    };
+    const fileWhere: Prisma.FileAttachmentWhereInput = { ...scopeWhere, type: ArtifactType.FILE };
+    const imageWhere: Prisma.FileAttachmentWhereInput = { ...fileWhere, mimeType: { startsWith: 'image/' } };
+    const linkWhere: Prisma.FileAttachmentWhereInput = { ...scopeWhere, type: ArtifactType.EXTERNAL_URL };
+    const [data, total, fileCount, imageCount, linkCount] = await Promise.all([
       this.prisma.fileAttachment.findMany({ where, include: artifactInclude, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit }),
       this.prisma.fileAttachment.count({ where }),
+      this.prisma.fileAttachment.count({ where: fileWhere }),
+      this.prisma.fileAttachment.count({ where: imageWhere }),
+      this.prisma.fileAttachment.count({ where: linkWhere }),
     ]);
-    return { data, meta: this.meta(total, page, limit) };
+    return {
+      data,
+      meta: this.meta(total, page, limit),
+      facets: {
+        all: fileCount + linkCount,
+        image: imageCount,
+        document: Math.max(0, fileCount - imageCount),
+        link: linkCount,
+      },
+    };
+  }
+
+  private fileKindWhere(kind?: 'IMAGE' | 'DOCUMENT' | 'LINK'): Prisma.FileAttachmentWhereInput {
+    if (kind === 'IMAGE') return { type: ArtifactType.FILE, mimeType: { startsWith: 'image/' } };
+    if (kind === 'LINK') return { type: ArtifactType.EXTERNAL_URL };
+    if (kind === 'DOCUMENT') return {
+      type: ArtifactType.FILE,
+      OR: [{ mimeType: null }, { NOT: { mimeType: { startsWith: 'image/' } } }],
+    };
+    return {};
   }
 
   async findOne(id: string, user: CurrentUserPayload) {

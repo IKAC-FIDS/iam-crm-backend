@@ -8,6 +8,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsObject,
   IsOptional,
   IsString,
@@ -60,6 +61,7 @@ export class FindArtifactsDto extends PaginationDto {
   @IsOptional() @IsEnum(FileAttachmentEntityType) entityType?: FileAttachmentEntityType;
   @IsOptional() @IsUUID() entityId?: string;
   @IsOptional() @IsEnum(ArtifactType) type?: ArtifactType;
+  @IsOptional() @IsIn(['IMAGE', 'DOCUMENT', 'LINK']) fileKind?: 'IMAGE' | 'DOCUMENT' | 'LINK';
   @IsOptional() @IsEnum(ArtifactProvider) provider?: ArtifactProvider;
   @IsOptional() @IsEnum(ArtifactRelationType) relationType?: ArtifactRelationType;
   @IsOptional() @IsString() @MaxLength(200) search?: string;

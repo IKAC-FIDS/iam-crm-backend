@@ -10,13 +10,20 @@ describe('Collaboration centralized permissions', () => {
 
   it.each([
     ['listTopics', 'collaboration:view'],
+    ['overview', 'collaboration:view'],
+    ['attention', 'collaboration:view'],
+    ['channelSummary', 'collaboration:view'],
     ['createTopic', 'collaboration:topic:create'],
     ['updateTopic', 'collaboration:topic:update'],
     ['archiveTopic', 'collaboration:topic:delete'],
     ['createChannel', 'collaboration:channel:create'],
     ['updateChannel', 'collaboration:channel:update'],
     ['archiveChannel', 'collaboration:channel:delete'],
+    ['listArchived', 'collaboration:channel:delete'],
+    ['restoreChannel', 'collaboration:channel:delete'],
     ['addMember', 'collaboration:member:manage'],
+    ['addMembers', 'collaboration:member:manage'],
+    ['updateMemberRole', 'collaboration:member:manage'],
     ['removeMember', 'collaboration:member:manage'],
   ] as const)('protects %s with %s', (method, action) => {
     expect(permission(method)).toEqual({ actions: [action], mode: 'all' });

@@ -247,6 +247,30 @@ describe('Conversation architecture', () => {
     });
   });
 
+  it('scopes mention options to channel members when channelId is supplied', async () => {
+    const tx = { user: { findMany: jest.fn().mockResolvedValue([]) } };
+    const prisma = { withTenantTransaction: jest.fn((_tenant, callback) => callback(tx)) };
+    const access = { assertReadable: jest.fn().mockResolvedValue({}) };
+    const conversations = new ConversationsService(prisma as never, access as never, {} as never, {} as never, {} as never, {} as never);
+    const scopedUser = tenantUser({ userId: 'user-1', email: 'u@example.com', role: 'REP' as never, organizationId: 'org-1' } as never);
+
+    await conversations.findMentionOptions({ channelId: 'channel-1', search: 'مریم' }, scopedUser);
+
+    expect(access.assertReadable).toHaveBeenCalledWith(
+      ConversationEntityType.COLLABORATION_CHANNEL,
+      'channel-1',
+      scopedUser,
+    );
+    expect(tx.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: 'org-1',
+          collaborationMemberships: { some: { channelId: 'channel-1' } },
+        }),
+      }),
+    );
+  });
+
   it('builds a company hub from direct, task and activity threads in batched queries', async () => {
     const tx = {
       company: { findFirst: jest.fn().mockResolvedValue({ id: 'company-1', legalName: 'شرکت', brandName: null }) },

@@ -69,4 +69,35 @@ describe('ArtifactsService', () => {
     expect(attachments.remove).toHaveBeenCalledWith(artifactId, user);
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'artifact.deleted' }));
   });
+
+  it('filters by file kind and returns facet counts without narrowing the facets to the selected kind', async () => {
+    const { service, prisma, attachments } = setup();
+    prisma.fileAttachment.findMany.mockResolvedValue([artifact({ type: ArtifactType.FILE, mimeType: 'image/png' })]);
+    prisma.fileAttachment.count
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(5)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1);
+
+    const result = await service.findAll(
+      { entityType: FileAttachmentEntityType.COLLABORATION_CHANNEL, entityId, fileKind: 'IMAGE' },
+      user,
+    );
+
+    expect(attachments.assertEntityAccess).toHaveBeenCalledWith(
+      FileAttachmentEntityType.COLLABORATION_CHANNEL,
+      entityId,
+      user,
+    );
+    expect(prisma.fileAttachment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type: ArtifactType.FILE,
+          mimeType: { startsWith: 'image/' },
+        }),
+      }),
+    );
+    expect(result.meta).toMatchObject({ total: 2 });
+    expect(result.facets).toEqual({ all: 6, image: 2, document: 3, link: 1 });
+  });
 });
