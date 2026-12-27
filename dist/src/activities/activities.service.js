@@ -21,6 +21,7 @@ const team_scope_util_1 = require("../common/tenant/team-scope.util");
 const ownership_scope_dto_1 = require("../common/dto/ownership-scope.dto");
 const api_date_util_2 = require("../common/dates/api-date.util");
 const find_activities_dto_1 = require("./dto/find-activities.dto");
+const activity_type_1 = require("./activity-type");
 const activityCenterSelect = {
     id: true,
     targetType: true,
@@ -36,7 +37,7 @@ const activityCenterSelect = {
     completedAt: true,
     createdAt: true,
     person: { select: { id: true, fullName: true } },
-    opportunity: { select: { id: true, title: true } },
+    opportunity: { select: { id: true, title: true, owner: { select: { id: true, fullName: true, team: true, avatarObjectKey: true } } } },
     company: {
         select: {
             id: true,
@@ -134,22 +135,38 @@ let ActivitiesService = class ActivitiesService {
         };
     }
     async latestActivities(user) {
-        const rows = await this.prisma.activity.findMany({
-            where: this.activityCenterWhere({}, user),
-            select: activityCenterSelect,
-            orderBy: { occurredAt: 'desc' },
-            take: 10,
-        });
+        const [rows, typeOptions] = await Promise.all([
+            this.prisma.activity.findMany({
+                where: this.activityCenterWhere({}, user),
+                select: activityCenterSelect,
+                orderBy: { occurredAt: 'desc' },
+                take: 10,
+            }),
+            this.prisma.lookupOption.findMany({
+                where: { group: 'activity-types' },
+                select: { code: true, label: true },
+            }),
+        ]);
+        const typeLabels = new Map(Object.entries(activity_type_1.ACTIVITY_TYPE_LABELS));
+        for (const option of typeOptions) {
+            typeLabels.set(option.code, option.label);
+        }
         return rows.map((row) => {
             const mapped = this.activityCenterRow(row);
             return {
                 id: mapped.id,
                 type: mapped.type,
+                typeLabel: typeLabels.get(mapped.type) ?? mapped.type,
                 title: mapped.title,
+                outcome: mapped.outcome ?? null,
+                description: mapped.description ?? null,
                 activityDate: mapped.activityDate,
-                person: mapped.person,
-                company: mapped.company,
-                task: mapped.task,
+                person: mapped.person ?? null,
+                company: mapped.company ?? null,
+                task: mapped.task ?? null,
+                opportunity: mapped.opportunity
+                    ? { id: mapped.opportunity.id, title: mapped.opportunity.title }
+                    : null,
                 targetType: mapped.targetType,
                 createdBy: mapped.createdBy,
             };
@@ -420,7 +437,7 @@ let ActivitiesService = class ActivitiesService {
     async create(dto, user) {
         await this.validateManualType(dto.type);
         const targetType = dto.targetType ?? client_1.ActivityTargetType.COMPANY;
-        let companyId = null;
+        let companyId;
         let taskId = null;
         let personId = dto.personId;
         let opportunityId = dto.opportunityId;

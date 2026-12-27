@@ -102,6 +102,7 @@ let DashboardService = class DashboardService {
         const activePortfolio = portfolioOpportunities.filter((opportunity) => !opportunity.stage.isTerminal);
         const wonPortfolio = portfolioOpportunities.filter((opportunity) => opportunity.stage.terminalType === "WON");
         const lostPortfolio = portfolioOpportunities.filter((opportunity) => opportunity.stage.terminalType === "LOST");
+        const onHoldPortfolio = portfolioOpportunities.filter((opportunity) => opportunity.stage.terminalType === "ON_HOLD");
         const totalPortfolioCount = portfolioOpportunities.length;
         const inBucket = (date, start, end) => Boolean(date && date >= start && date < end);
         const opportunityTrend12m = monthBuckets.map(({ start, end }) => {
@@ -139,6 +140,11 @@ let DashboardService = class DashboardService {
                     count: lostPortfolio.length,
                     estimatedValueIrr: this.money(lostPortfolio).toString(),
                     percentage: this.percent(lostPortfolio.length, totalPortfolioCount),
+                },
+                onHold: {
+                    count: onHoldPortfolio.length,
+                    estimatedValueIrr: this.money(onHoldPortfolio).toString(),
+                    percentage: this.percent(onHoldPortfolio.length, totalPortfolioCount),
                 },
             },
             opportunityTrend12m,

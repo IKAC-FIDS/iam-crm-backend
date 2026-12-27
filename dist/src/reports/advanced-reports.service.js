@@ -432,7 +432,7 @@ let AdvancedReportsService = class AdvancedReportsService {
     async dashboard(f, user) {
         const clock = await this.clock(user);
         const defaultPeriod = {
-            start: new Date(clock.start.getTime() - 30 * 86400000),
+            start: (0, timezone_boundary_util_1.addOrganizationCalendarDays)(clock.start, -30, clock.timezone),
             end: clock.now,
         };
         const range = this.period(f, defaultPeriod);
@@ -601,6 +601,11 @@ let AdvancedReportsService = class AdvancedReportsService {
                 withoutCloseDateCount: forecast.summary.withoutCloseDateCount,
             },
             attention: {
+                counts: {
+                    overdueOpportunities: forecast.summary.overdueCloseCount,
+                    overdueTasks: tasks.current.overdueCount,
+                    pastScheduledMeetings: meetings.summary.pastScheduledCount,
+                },
                 overdueOpportunities,
                 overdueTasks,
                 pastScheduledMeetings: pastMeetings,
