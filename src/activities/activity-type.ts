@@ -9,3 +9,14 @@ export enum ActivityType {
   NOTE = 'NOTE',
   STAGE_CHANGE = 'STAGE_CHANGE',
 }
+
+// Built-in labels used when the activity-types lookup group has no override.
+export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
+  [ActivityType.CALL]: 'تماس',
+  [ActivityType.EMAIL]: 'ایمیل',
+  [ActivityType.LINKEDIN_MESSAGE]: 'پیام لینکدین',
+  [ActivityType.LINKEDIN_ENGAGEMENT]: 'تعامل لینکدین',
+  [ActivityType.MEETING]: 'جلسه',
+  [ActivityType.NOTE]: 'یادداشت',
+  [ActivityType.STAGE_CHANGE]: 'تغییر مرحله',
+};

@@ -159,6 +159,10 @@ export class DashboardService {
       (opportunity) => opportunity.stage.terminalType === "LOST",
     );
 
+    const onHoldPortfolio = portfolioOpportunities.filter(
+      (opportunity) => opportunity.stage.terminalType === "ON_HOLD",
+    );
+
     const totalPortfolioCount = portfolioOpportunities.length;
 
     const inBucket = (
@@ -220,6 +224,12 @@ export class DashboardService {
           count: lostPortfolio.length,
           estimatedValueIrr: this.money(lostPortfolio).toString(),
           percentage: this.percent(lostPortfolio.length, totalPortfolioCount),
+        },
+
+        onHold: {
+          count: onHoldPortfolio.length,
+          estimatedValueIrr: this.money(onHoldPortfolio).toString(),
+          percentage: this.percent(onHoldPortfolio.length, totalPortfolioCount),
         },
       },
 

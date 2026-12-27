@@ -574,7 +574,9 @@ export class AdvancedReportsService {
   async dashboard(f: AdvancedReportFiltersDto, user: CurrentUserPayload) {
     const clock = await this.clock(user);
     const defaultPeriod = {
-      start: new Date(clock.start.getTime() - 30 * 86400000),
+      // Keep the dashboard's default window aligned with PeriodComparisonService:
+      // start at organization-local midnight 30 calendar days back.
+      start: addOrganizationCalendarDays(clock.start, -30, clock.timezone),
       end: clock.now,
     };
     const range = this.period(f, defaultPeriod)!;
@@ -759,6 +761,11 @@ export class AdvancedReportsService {
         withoutCloseDateCount: forecast.summary.withoutCloseDateCount,
       },
       attention: {
+        counts: {
+          overdueOpportunities: forecast.summary.overdueCloseCount,
+          overdueTasks: tasks.current.overdueCount,
+          pastScheduledMeetings: meetings.summary.pastScheduledCount,
+        },
         overdueOpportunities,
         overdueTasks,
         pastScheduledMeetings: pastMeetings,

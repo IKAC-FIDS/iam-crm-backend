@@ -16,6 +16,7 @@ import { OwnershipScope } from '../common/dto/ownership-scope.dto';
 import { parseApiDateRange } from '../common/dates/api-date.util';
 import { ActivityListStatus, FindActivitiesDto } from './dto/find-activities.dto';
 import { FindActivityOpportunityOptionsDto } from './dto/find-activity-opportunity-options.dto';
+import { ACTIVITY_TYPE_LABELS } from './activity-type';
 
 const activityCenterSelect = {
   id: true,
@@ -144,22 +145,42 @@ export class ActivitiesService {
   }
 
   async latestActivities(user: CurrentUserPayload) {
-    const rows = await this.prisma.activity.findMany({
-      where: this.activityCenterWhere({}, user),
-      select: activityCenterSelect,
-      orderBy: { occurredAt: 'desc' },
-      take: 10,
-    });
+    const [rows, typeOptions] = await Promise.all([
+      this.prisma.activity.findMany({
+        where: this.activityCenterWhere({}, user),
+        select: activityCenterSelect,
+        orderBy: { occurredAt: 'desc' },
+        take: 10,
+      }),
+      this.prisma.lookupOption.findMany({
+        where: { group: 'activity-types' },
+        select: { code: true, label: true },
+      }),
+    ]);
+
+    const typeLabels = new Map<string, string>(
+      Object.entries(ACTIVITY_TYPE_LABELS),
+    );
+    for (const option of typeOptions) {
+      typeLabels.set(option.code, option.label);
+    }
+
     return rows.map((row) => {
       const mapped = this.activityCenterRow(row);
       return {
         id: mapped.id,
         type: mapped.type,
+        typeLabel: typeLabels.get(mapped.type) ?? mapped.type,
         title: mapped.title,
+        outcome: mapped.outcome ?? null,
+        description: mapped.description ?? null,
         activityDate: mapped.activityDate,
-        person: mapped.person,
-        company: mapped.company,
-        task: mapped.task,
+        person: mapped.person ?? null,
+        company: mapped.company ?? null,
+        task: mapped.task ?? null,
+        opportunity: mapped.opportunity
+          ? { id: mapped.opportunity.id, title: mapped.opportunity.title }
+          : null,
         targetType: mapped.targetType,
         createdBy: mapped.createdBy,
       };
@@ -425,7 +446,7 @@ export class ActivitiesService {
     await this.validateManualType(dto.type);
     const targetType = dto.targetType ?? ActivityTargetType.COMPANY;
 
-    let companyId: string | null = null;
+    let companyId: string | null;
     let taskId: string | null = null;
     let personId = dto.personId;
     let opportunityId = dto.opportunityId;

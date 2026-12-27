@@ -1,4 +1,5 @@
 import { UserRole } from '@prisma/client';
+import type { CurrentUserPayload } from '../src/common/decorators/current-user.decorator';
 import { ActivityType } from '../src/activities/activity-type';
 import { ActivitiesController } from '../src/activities/activities.controller';
 import { ActivitiesService } from '../src/activities/activities.service';
@@ -15,7 +16,7 @@ import { DashboardController } from '../src/dashboard/dashboard.controller';
 import { tenantUser } from './helpers/tenant-user';
 
 const organizationId = '00000000-0000-4000-8000-000000000001';
-const user = tenantUser({
+const user = tenantUser<CurrentUserPayload>({
   userId: '00000000-0000-4000-8000-000000000002',
   email: 'user@example.com',
   role: UserRole.ADMIN,
@@ -59,11 +60,14 @@ const row = {
   },
 };
 
-function setup(rows = [row], total = rows.length) {
+function setup(rows: any[] = [row], total = rows.length, activityTypeOptions: Array<{ code: string; label: string }> = []) {
   const prisma = {
     activity: {
       findMany: jest.fn().mockResolvedValue(rows),
       count: jest.fn().mockResolvedValue(total),
+    },
+    lookupOption: {
+      findMany: jest.fn().mockResolvedValue(activityTypeOptions),
     },
   };
   return {
@@ -123,7 +127,7 @@ describe('Activity Center listing', () => {
     });
   });
 
-  it('searches title, description, person, and company names', async () => {
+  it('searches title, description, person, company, and task names', async () => {
     const { service, prisma } = setup();
     await service.findAll({ search: ' نمونه ' }, user);
     const search = prisma.activity.findMany.mock.calls[0][0].where.AND.find(
@@ -135,6 +139,7 @@ describe('Activity Center listing', () => {
       { person: { fullName: { contains: 'نمونه', mode: 'insensitive' } } },
       { company: { legalName: { contains: 'نمونه', mode: 'insensitive' } } },
       { company: { brandName: { contains: 'نمونه', mode: 'insensitive' } } },
+      { task: { title: { contains: 'نمونه', mode: 'insensitive' } } },
     ]);
   });
 
@@ -238,7 +243,10 @@ describe('Dashboard latest activities', () => {
     expect(result[0]).toEqual({
       id: row.id,
       type: row.type,
+      typeLabel: 'تماس',
       title: row.outcome,
+      outcome: row.outcome,
+      description: row.notes,
       activityDate: occurredAt,
       person: row.person,
       company: {
@@ -246,7 +254,38 @@ describe('Dashboard latest activities', () => {
         legalName: row.company.legalName,
         brandName: row.company.brandName,
       },
+      task: null,
+      opportunity: null,
+      targetType: undefined,
       createdBy: row.user,
+    });
+  });
+
+  it('uses the configured activity type label and exposes the linked opportunity', async () => {
+    const linkedRow = {
+      ...row,
+      type: 'FIELD_VISIT',
+      opportunityId: 'opportunity-1',
+      opportunity: {
+        id: 'opportunity-1',
+        title: 'فرصت نمونه',
+        owner: { id: 'owner-1', fullName: 'مالک', team: 'Sales', avatarObjectKey: null },
+      },
+      taskId: 'task-1',
+      task: { id: 'task-1', title: 'وظیفه نمونه', status: 'TODO', parentTaskId: null, parentTask: null },
+      targetType: 'OPPORTUNITY',
+    };
+    const { service } = setup([linkedRow], 1, [
+      { code: 'FIELD_VISIT', label: 'بازدید میدانی' },
+    ]);
+    const result = await service.latestActivities(user);
+    expect(result[0]).toMatchObject({
+      type: 'FIELD_VISIT',
+      typeLabel: 'بازدید میدانی',
+      description: row.notes,
+      opportunity: { id: 'opportunity-1', title: 'فرصت نمونه' },
+      task: linkedRow.task,
+      targetType: 'OPPORTUNITY',
     });
   });
 
