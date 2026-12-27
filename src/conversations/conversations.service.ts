@@ -367,8 +367,8 @@ export class ConversationsService {
     const body = dto.body.trim();
     if (!body) throw new BadRequestException('متن پیام الزامی است.');
     const current = await this.getMessageWithAccess(messageId, user);
-    if (current.message.authorId !== user.userId && !this.canModerate(user)) throw new ForbiddenException('اجازه ویرایش این پیام را ندارید.');
     if (current.message.senderType === 'ASSISTANT' || current.message.botStatus) throw new BadRequestException('پیام دستیار یا درخواست آن قابل ویرایش نیست.');
+    if (current.message.authorId !== user.userId) throw new ForbiddenException('فقط نویسنده پیام می‌تواند آن را ویرایش کند.');
     if (current.message.deletedAt) throw new BadRequestException('پیام حذف‌شده قابل ویرایش نیست.');
     const references = dto.references ? await this.resolveReferences(dto.references, user) : undefined;
     const updated = await this.prisma.withTenantTransaction(tenantScope.require(user), async (tx) => {
@@ -382,7 +382,7 @@ export class ConversationsService {
   async deleteMessage(messageId: string, user: CurrentUserPayload) {
     const current = await this.getMessageWithAccess(messageId, user);
     if (current.message.senderType === 'ASSISTANT' || current.message.botStatus) throw new BadRequestException('پیام دستیار یا درخواست آن قابل حذف نیست.');
-    if (current.message.authorId !== user.userId && !this.canModerate(user)) throw new ForbiddenException('اجازه حذف این پیام را ندارید.');
+    if (current.message.authorId !== user.userId) throw new ForbiddenException('فقط نویسنده پیام می‌تواند آن را حذف کند.');
     const deletedAt = new Date();
     await this.prisma.withTenantTransaction(tenantScope.require(user), (tx) => tx.conversationMessage.update({ where: { id: messageId }, data: { deletedAt, deletedById: user.userId } }));
     await this.audit.record({ actorId: user.userId, organizationId: current.message.organizationId, entityType: 'conversation-message', entityId: messageId, action: 'conversation.message_deleted' });

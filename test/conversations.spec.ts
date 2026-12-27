@@ -400,4 +400,74 @@ describe('Conversation architecture', () => {
       )).rejects.toBeInstanceOf(BadRequestException);
     });
   });
+
+  describe('message ownership', () => {
+    const author = tenantUser({ userId: 'author-1', email: 'author@example.com', role: 'REP' as never, organizationId: 'org-1' } as never);
+    const moderator = (role: 'ADMIN' | 'MANAGER') => tenantUser({ userId: 'moderator-1', email: 'moderator@example.com', role: role as never, organizationId: 'org-1' } as never);
+
+    function setupMessage(overrides: Record<string, unknown> = {}) {
+      const message = {
+        id: 'message-1',
+        organizationId: 'org-1',
+        authorId: 'author-1',
+        senderType: 'USER',
+        botStatus: null,
+        deletedAt: null,
+        body: 'متن اصلی',
+        thread: { id: 'thread-1', entityType: ConversationEntityType.COMPANY, entityId: 'company-1' },
+        ...overrides,
+      };
+      const tx = {
+        conversationMessage: {
+          findFirst: jest.fn().mockResolvedValue(message),
+          update: jest.fn().mockResolvedValue({
+            ...message,
+            body: 'متن ویرایش‌شده',
+            editedAt: new Date(),
+            author: null,
+            parentMessage: null,
+            references: [],
+          }),
+        },
+      };
+      const prisma = { withTenantTransaction: jest.fn((_tenant, callback) => callback(tx)) };
+      const access = { assertReadable: jest.fn().mockResolvedValue({}) };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const conversations = new ConversationsService(prisma as never, access as never, {} as never, audit as never, {} as never, {} as never);
+      return { conversations, tx, audit };
+    }
+
+    it.each(['ADMIN', 'MANAGER'] as const)('forbids a %s from editing another user message', async (role) => {
+      const { conversations, tx } = setupMessage();
+      await expect(conversations.updateMessage('message-1', { body: 'ویرایش غیرمجاز' }, moderator(role))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.conversationMessage.update).not.toHaveBeenCalled();
+    });
+
+    it.each(['ADMIN', 'MANAGER'] as const)('forbids a %s from deleting another user message', async (role) => {
+      const { conversations, tx } = setupMessage();
+      await expect(conversations.deleteMessage('message-1', moderator(role))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.conversationMessage.update).not.toHaveBeenCalled();
+    });
+
+    it('allows the author to edit and delete their own message', async () => {
+      const { conversations, tx, audit } = setupMessage();
+
+      const edited = await conversations.updateMessage('message-1', { body: 'متن ویرایش‌شده' }, author);
+      expect(edited.body).toBe('متن ویرایش‌شده');
+      expect(tx.conversationMessage.update).toHaveBeenCalledWith({
+        where: { id: 'message-1' },
+        data: { body: 'متن ویرایش‌شده', editedAt: expect.any(Date) },
+        include: expect.any(Object),
+      });
+
+      const deleted = await conversations.deleteMessage('message-1', author);
+      expect(deleted).toEqual({ id: 'message-1', deletedAt: expect.any(Date) });
+      expect(tx.conversationMessage.update).toHaveBeenLastCalledWith({
+        where: { id: 'message-1' },
+        data: { deletedAt: expect.any(Date), deletedById: 'author-1' },
+      });
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'conversation.message_edited' }));
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'conversation.message_deleted' }));
+    });
+  });
 });
