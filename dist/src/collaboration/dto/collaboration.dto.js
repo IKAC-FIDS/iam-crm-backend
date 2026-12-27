@@ -9,9 +9,10 @@ var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.AddCollaborationChannelMemberDto = exports.UpdateCollaborationChannelDto = exports.CreateCollaborationChannelDto = exports.CollaborationTopicsQueryDto = exports.UpdateCollaborationTopicDto = exports.CreateCollaborationTopicDto = void 0;
+exports.UpdateCollaborationChannelMemberRoleDto = exports.BulkAddCollaborationChannelMembersDto = exports.AddCollaborationChannelMemberDto = exports.UpdateCollaborationChannelDto = exports.CreateCollaborationChannelDto = exports.CollaborationAttentionQueryDto = exports.CollaborationTopicsQueryDto = exports.UpdateCollaborationTopicDto = exports.CreateCollaborationTopicDto = void 0;
 const openapi = require("@nestjs/swagger");
 const client_1 = require("@prisma/client");
+const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
 class CreateCollaborationTopicDto {
     static _OPENAPI_METADATA_FACTORY() {
@@ -70,6 +71,23 @@ __decorate([
     (0, class_validator_1.IsEnum)(client_1.CollaborationTopicCategory),
     __metadata("design:type", String)
 ], CollaborationTopicsQueryDto.prototype, "category", void 0);
+class CollaborationAttentionQueryDto {
+    constructor() {
+        this.limit = 20;
+    }
+    static _OPENAPI_METADATA_FACTORY() {
+        return { limit: { required: true, type: () => Object, default: 20, minimum: 1, maximum: 50 } };
+    }
+}
+exports.CollaborationAttentionQueryDto = CollaborationAttentionQueryDto;
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_transformer_1.Type)(() => Number),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(1),
+    (0, class_validator_1.Max)(50),
+    __metadata("design:type", Object)
+], CollaborationAttentionQueryDto.prototype, "limit", void 0);
 class CreateCollaborationChannelDto {
     static _OPENAPI_METADATA_FACTORY() {
         return { name: { required: true, type: () => String, minLength: 1, maxLength: 80 }, description: { required: false, type: () => String, maxLength: 500 }, visibility: { required: true, type: () => Object }, initialMemberIds: { required: false, type: () => [String] } };
@@ -102,7 +120,7 @@ __decorate([
 ], CreateCollaborationChannelDto.prototype, "initialMemberIds", void 0);
 class UpdateCollaborationChannelDto {
     static _OPENAPI_METADATA_FACTORY() {
-        return { name: { required: false, type: () => String, minLength: 1, maxLength: 80 }, description: { required: false, type: () => String, maxLength: 500 }, visibility: { required: false, type: () => Object } };
+        return { name: { required: false, type: () => String, minLength: 1, maxLength: 80 }, description: { required: false, type: () => String, maxLength: 500 }, visibility: { required: false, type: () => Object }, topicId: { required: false, type: () => String } };
     }
 }
 exports.UpdateCollaborationChannelDto = UpdateCollaborationChannelDto;
@@ -124,6 +142,11 @@ __decorate([
     (0, class_validator_1.IsEnum)(client_1.CollaborationChannelVisibility),
     __metadata("design:type", String)
 ], UpdateCollaborationChannelDto.prototype, "visibility", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsUUID)(),
+    __metadata("design:type", String)
+], UpdateCollaborationChannelDto.prototype, "topicId", void 0);
 class AddCollaborationChannelMemberDto {
     constructor() {
         this.role = client_1.CollaborationChannelMemberRole.MEMBER;
@@ -142,4 +165,35 @@ __decorate([
     (0, class_validator_1.IsEnum)(client_1.CollaborationChannelMemberRole),
     __metadata("design:type", String)
 ], AddCollaborationChannelMemberDto.prototype, "role", void 0);
+class BulkAddCollaborationChannelMembersDto {
+    constructor() {
+        this.role = client_1.CollaborationChannelMemberRole.MEMBER;
+    }
+    static _OPENAPI_METADATA_FACTORY() {
+        return { userIds: { required: true, type: () => [String] }, role: { required: true, type: () => Object, default: client_1.CollaborationChannelMemberRole.MEMBER } };
+    }
+}
+exports.BulkAddCollaborationChannelMembersDto = BulkAddCollaborationChannelMembersDto;
+__decorate([
+    (0, class_validator_1.IsArray)(),
+    (0, class_validator_1.ArrayUnique)(),
+    (0, class_validator_1.ArrayMaxSize)(100),
+    (0, class_validator_1.IsUUID)('4', { each: true }),
+    __metadata("design:type", Array)
+], BulkAddCollaborationChannelMembersDto.prototype, "userIds", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsEnum)(client_1.CollaborationChannelMemberRole),
+    __metadata("design:type", String)
+], BulkAddCollaborationChannelMembersDto.prototype, "role", void 0);
+class UpdateCollaborationChannelMemberRoleDto {
+    static _OPENAPI_METADATA_FACTORY() {
+        return { role: { required: true, type: () => Object } };
+    }
+}
+exports.UpdateCollaborationChannelMemberRoleDto = UpdateCollaborationChannelMemberRoleDto;
+__decorate([
+    (0, class_validator_1.IsEnum)(client_1.CollaborationChannelMemberRole),
+    __metadata("design:type", String)
+], UpdateCollaborationChannelMemberRoleDto.prototype, "role", void 0);
 //# sourceMappingURL=collaboration.dto.js.map

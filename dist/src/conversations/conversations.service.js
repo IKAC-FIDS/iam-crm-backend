@@ -138,12 +138,16 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
     async findMentionOptions(query, user) {
         const organizationId = (0, tenant_scope_util_1.getCurrentOrganizationId)(user);
         const search = query.search?.trim();
+        if (query.channelId) {
+            await this.access.assertReadable(client_1.ConversationEntityType.COLLABORATION_CHANNEL, query.channelId, user);
+        }
         const data = await this.prisma.withTenantTransaction(tenant_scope_util_1.tenantScope.require(user), (tx) => tx.user.findMany({
             where: {
                 organizationId,
                 isActive: true,
                 principalType: 'INTERNAL',
                 id: { not: user.userId },
+                ...(query.channelId ? { collaborationMemberships: { some: { channelId: query.channelId } } } : {}),
                 ...(search
                     ? {
                         OR: [
@@ -172,7 +176,7 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
                 include: { participants: { where: { userId: user.userId }, select: { lastReadAt: true } } },
             });
             if (!thread)
-                return { thread: null, messages: [], unreadCount: 0, meta: this.meta(0, page, limit), syncedAt: syncedAt.toISOString() };
+                return { thread: null, messages: [], unreadCount: 0, lastReadAt: null, meta: this.meta(0, page, limit), syncedAt: syncedAt.toISOString() };
             const participant = thread.participants[0];
             const where = { threadId: thread.id, organizationId };
             const [messages, total, unreadCount] = await Promise.all([
@@ -181,7 +185,7 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
                 tx.conversationMessage.count({ where: { ...where, OR: [{ authorId: { not: user.userId } }, { authorId: null }], deletedAt: null, ...(participant?.lastReadAt ? { createdAt: { gt: participant.lastReadAt } } : {}) } }),
             ]);
             const presented = await this.withAttachments(tx, organizationId, messages.reverse().map(this.presentMessage));
-            return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, meta: this.meta(total, page, limit), syncedAt: syncedAt.toISOString() };
+            return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, lastReadAt: participant?.lastReadAt?.toISOString() ?? null, meta: this.meta(total, page, limit), syncedAt: syncedAt.toISOString() };
         });
     }
     async findChanges(entityType, entityId, query, user) {
@@ -198,7 +202,7 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
                 include: { participants: { where: { userId: user.userId }, select: { lastReadAt: true } } },
             });
             if (!thread)
-                return { thread: null, messages: [], unreadCount: 0, syncedAt: syncedAt.toISOString() };
+                return { thread: null, messages: [], unreadCount: 0, lastReadAt: null, syncedAt: syncedAt.toISOString() };
             const participant = thread.participants[0];
             const where = { threadId: thread.id, organizationId };
             const [messages, unreadCount] = await Promise.all([
@@ -210,7 +214,7 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
                 tx.conversationMessage.count({ where: { ...where, OR: [{ authorId: { not: user.userId } }, { authorId: null }], deletedAt: null, ...(participant?.lastReadAt ? { createdAt: { gt: participant.lastReadAt } } : {}) } }),
             ]);
             const presented = await this.withAttachments(tx, organizationId, messages.map(this.presentMessage));
-            return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, syncedAt: syncedAt.toISOString() };
+            return { thread: { id: thread.id, status: thread.status, createdById: thread.createdById, createdAt: thread.createdAt, updatedAt: thread.updatedAt }, messages: presented, unreadCount, lastReadAt: participant?.lastReadAt?.toISOString() ?? null, syncedAt: syncedAt.toISOString() };
         });
     }
     async findCompanyHub(companyId, user) {

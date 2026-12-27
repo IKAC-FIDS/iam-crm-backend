@@ -34,7 +34,7 @@ __decorate([
 ], FindConversationChangesDto.prototype, "since", void 0);
 class FindConversationMentionOptionsDto {
     static _OPENAPI_METADATA_FACTORY() {
-        return { search: { required: false, type: () => String, maxLength: 100 } };
+        return { search: { required: false, type: () => String, maxLength: 100 }, channelId: { required: false, type: () => String } };
     }
 }
 exports.FindConversationMentionOptionsDto = FindConversationMentionOptionsDto;
@@ -44,6 +44,11 @@ __decorate([
     (0, class_validator_1.MaxLength)(100),
     __metadata("design:type", String)
 ], FindConversationMentionOptionsDto.prototype, "search", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsUUID)(),
+    __metadata("design:type", String)
+], FindConversationMentionOptionsDto.prototype, "channelId", void 0);
 class FindConversationReferenceOptionsDto {
     static _OPENAPI_METADATA_FACTORY() {
         return { type: { required: true, type: () => Object }, search: { required: false, type: () => String, maxLength: 100 } };

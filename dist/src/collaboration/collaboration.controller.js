@@ -25,22 +25,57 @@ let CollaborationController = class CollaborationController {
     constructor(collaboration) {
         this.collaboration = collaboration;
     }
+    overview(user) { return this.collaboration.overview(user); }
+    attention(query, user) { return this.collaboration.attention(user, query); }
+    listArchived(user) { return this.collaboration.listArchived(user); }
     listTopics(query, user) { return this.collaboration.listTopics(user, query.category); }
     createTopic(dto, user) { return this.collaboration.createTopic(dto, user); }
     getTopic(id, user) { return this.collaboration.getTopic(id, user); }
     updateTopic(id, dto, user) { return this.collaboration.updateTopic(id, dto, user); }
     archiveTopic(id, user) { return this.collaboration.archiveTopic(id, user); }
     createChannel(id, dto, user) { return this.collaboration.createChannel(id, dto, user); }
+    channelSummary(id, user) { return this.collaboration.channelSummary(id, user); }
     getChannel(id, user) { return this.collaboration.getChannel(id, user); }
     updateChannel(id, dto, user) { return this.collaboration.updateChannel(id, dto, user); }
     archiveChannel(id, user) { return this.collaboration.archiveChannel(id, user); }
+    restoreChannel(id, user) { return this.collaboration.restoreChannel(id, user); }
     joinChannel(id, user) { return this.collaboration.joinPublicChannel(id, user); }
     getMembers(id, user) { return this.collaboration.getMembers(id, user); }
+    addMembers(id, dto, user) { return this.collaboration.addMembers(id, dto, user); }
     addMember(id, dto, user) { return this.collaboration.addMember(id, dto, user); }
+    updateMemberRole(id, memberId, dto, user) { return this.collaboration.updateMemberRole(id, memberId, dto, user); }
     removeMember(id, memberId, user) { return this.collaboration.removeMember(id, memberId, user); }
     heartbeat(user) { return this.collaboration.heartbeat(user); }
 };
 exports.CollaborationController = CollaborationController;
+__decorate([
+    (0, common_1.Get)('overview'),
+    (0, permissions_decorator_1.Permissions)('collaboration:view'),
+    openapi.ApiResponse({ status: 200 }),
+    __param(0, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "overview", null);
+__decorate([
+    (0, common_1.Get)('attention'),
+    (0, permissions_decorator_1.Permissions)('collaboration:view'),
+    openapi.ApiResponse({ status: 200 }),
+    __param(0, (0, common_1.Query)()),
+    __param(1, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [collaboration_dto_1.CollaborationAttentionQueryDto, Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "attention", null);
+__decorate([
+    (0, common_1.Get)('archived'),
+    (0, permissions_decorator_1.Permissions)('collaboration:channel:delete'),
+    openapi.ApiResponse({ status: 200 }),
+    __param(0, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "listArchived", null);
 __decorate([
     (0, common_1.Get)('topics'),
     (0, permissions_decorator_1.Permissions)('collaboration:view'),
@@ -104,6 +139,16 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], CollaborationController.prototype, "createChannel", null);
 __decorate([
+    (0, common_1.Get)('channels/:channelId/summary'),
+    (0, permissions_decorator_1.Permissions)('collaboration:view'),
+    openapi.ApiResponse({ status: 200 }),
+    __param(0, (0, common_1.Param)('channelId')),
+    __param(1, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "channelSummary", null);
+__decorate([
     (0, common_1.Get)('channels/:channelId'),
     (0, permissions_decorator_1.Permissions)('collaboration:view'),
     openapi.ApiResponse({ status: 200 }),
@@ -135,6 +180,16 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], CollaborationController.prototype, "archiveChannel", null);
 __decorate([
+    (0, common_1.Post)('channels/:channelId/restore'),
+    (0, permissions_decorator_1.Permissions)('collaboration:channel:delete'),
+    openapi.ApiResponse({ status: 201 }),
+    __param(0, (0, common_1.Param)('channelId')),
+    __param(1, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "restoreChannel", null);
+__decorate([
     (0, common_1.Post)('channels/:channelId/join'),
     (0, permissions_decorator_1.Permissions)('collaboration:view'),
     openapi.ApiResponse({ status: 201 }),
@@ -155,6 +210,17 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], CollaborationController.prototype, "getMembers", null);
 __decorate([
+    (0, common_1.Post)('channels/:channelId/members/bulk'),
+    (0, permissions_decorator_1.Permissions)('collaboration:member:manage'),
+    openapi.ApiResponse({ status: 201 }),
+    __param(0, (0, common_1.Param)('channelId')),
+    __param(1, (0, common_1.Body)()),
+    __param(2, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, collaboration_dto_1.BulkAddCollaborationChannelMembersDto, Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "addMembers", null);
+__decorate([
     (0, common_1.Post)('channels/:channelId/members'),
     (0, permissions_decorator_1.Permissions)('collaboration:member:manage'),
     openapi.ApiResponse({ status: 201 }),
@@ -165,6 +231,18 @@ __decorate([
     __metadata("design:paramtypes", [String, collaboration_dto_1.AddCollaborationChannelMemberDto, Object]),
     __metadata("design:returntype", void 0)
 ], CollaborationController.prototype, "addMember", null);
+__decorate([
+    (0, common_1.Patch)('channels/:channelId/members/:userId'),
+    (0, permissions_decorator_1.Permissions)('collaboration:member:manage'),
+    openapi.ApiResponse({ status: 200 }),
+    __param(0, (0, common_1.Param)('channelId')),
+    __param(1, (0, common_1.Param)('userId')),
+    __param(2, (0, common_1.Body)()),
+    __param(3, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, collaboration_dto_1.UpdateCollaborationChannelMemberRoleDto, Object]),
+    __metadata("design:returntype", void 0)
+], CollaborationController.prototype, "updateMemberRole", null);
 __decorate([
     (0, common_1.Delete)('channels/:channelId/members/:userId'),
     (0, permissions_decorator_1.Permissions)('collaboration:member:manage'),

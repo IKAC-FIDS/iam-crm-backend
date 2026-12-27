@@ -180,7 +180,7 @@ __decorate([
 ], CreateArtifactLinkDto.prototype, "relationType", void 0);
 class FindArtifactsDto extends pagination_dto_1.PaginationDto {
     static _OPENAPI_METADATA_FACTORY() {
-        return { entityType: { required: false, type: () => Object }, entityId: { required: false, type: () => String }, type: { required: false, type: () => Object }, provider: { required: false, type: () => Object }, relationType: { required: false, type: () => Object }, search: { required: false, type: () => String, maxLength: 200 }, createdFrom: { required: false, type: () => String }, createdTo: { required: false, type: () => String } };
+        return { entityType: { required: false, type: () => Object }, entityId: { required: false, type: () => String }, type: { required: false, type: () => Object }, fileKind: { required: false, type: () => Object, enum: ['IMAGE', 'DOCUMENT', 'LINK'] }, provider: { required: false, type: () => Object }, relationType: { required: false, type: () => Object }, search: { required: false, type: () => String, maxLength: 200 }, createdFrom: { required: false, type: () => String }, createdTo: { required: false, type: () => String } };
     }
 }
 exports.FindArtifactsDto = FindArtifactsDto;
@@ -199,6 +199,11 @@ __decorate([
     (0, class_validator_1.IsEnum)(client_1.ArtifactType),
     __metadata("design:type", String)
 ], FindArtifactsDto.prototype, "type", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsIn)(['IMAGE', 'DOCUMENT', 'LINK']),
+    __metadata("design:type", String)
+], FindArtifactsDto.prototype, "fileKind", void 0);
 __decorate([
     (0, class_validator_1.IsOptional)(),
     (0, class_validator_1.IsEnum)(client_1.ArtifactProvider),
