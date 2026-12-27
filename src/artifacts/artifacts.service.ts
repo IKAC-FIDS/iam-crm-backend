@@ -66,14 +66,17 @@ export class ArtifactsService {
       this.prisma.fileAttachment.count({ where: imageWhere }),
       this.prisma.fileAttachment.count({ where: linkWhere }),
     ]);
+    const meta = this.meta(total, page, limit);
     return {
       data,
-      meta: this.meta(total, page, limit),
-      facets: {
-        all: fileCount + linkCount,
-        image: imageCount,
-        document: Math.max(0, fileCount - imageCount),
-        link: linkCount,
+      meta: {
+        ...meta,
+        facets: {
+          all: fileCount + linkCount,
+          image: imageCount,
+          document: Math.max(0, fileCount - imageCount),
+          link: linkCount,
+        },
       },
     };
   }

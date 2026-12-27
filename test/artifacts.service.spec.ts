@@ -97,7 +97,10 @@ describe('ArtifactsService', () => {
         }),
       }),
     );
-    expect(result.meta).toMatchObject({ total: 2 });
-    expect(result.facets).toEqual({ all: 6, image: 2, document: 3, link: 1 });
+    expect(result.meta).toMatchObject({
+      total: 2,
+      facets: { all: 6, image: 2, document: 3, link: 1 },
+    });
+    expect(result).not.toHaveProperty('facets');
   });
 });
