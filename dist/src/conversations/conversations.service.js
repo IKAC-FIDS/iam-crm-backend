@@ -376,10 +376,10 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
         if (!body)
             throw new common_1.BadRequestException('متن پیام الزامی است.');
         const current = await this.getMessageWithAccess(messageId, user);
-        if (current.message.authorId !== user.userId && !this.canModerate(user))
-            throw new common_1.ForbiddenException('اجازه ویرایش این پیام را ندارید.');
         if (current.message.senderType === 'ASSISTANT' || current.message.botStatus)
             throw new common_1.BadRequestException('پیام دستیار یا درخواست آن قابل ویرایش نیست.');
+        if (current.message.authorId !== user.userId)
+            throw new common_1.ForbiddenException('فقط نویسنده پیام می‌تواند آن را ویرایش کند.');
         if (current.message.deletedAt)
             throw new common_1.BadRequestException('پیام حذف‌شده قابل ویرایش نیست.');
         const references = dto.references ? await this.resolveReferences(dto.references, user) : undefined;
@@ -397,8 +397,8 @@ let ConversationsService = ConversationsService_1 = class ConversationsService {
         const current = await this.getMessageWithAccess(messageId, user);
         if (current.message.senderType === 'ASSISTANT' || current.message.botStatus)
             throw new common_1.BadRequestException('پیام دستیار یا درخواست آن قابل حذف نیست.');
-        if (current.message.authorId !== user.userId && !this.canModerate(user))
-            throw new common_1.ForbiddenException('اجازه حذف این پیام را ندارید.');
+        if (current.message.authorId !== user.userId)
+            throw new common_1.ForbiddenException('فقط نویسنده پیام می‌تواند آن را حذف کند.');
         const deletedAt = new Date();
         await this.prisma.withTenantTransaction(tenant_scope_util_1.tenantScope.require(user), (tx) => tx.conversationMessage.update({ where: { id: messageId }, data: { deletedAt, deletedById: user.userId } }));
         await this.audit.record({ actorId: user.userId, organizationId: current.message.organizationId, entityType: 'conversation-message', entityId: messageId, action: 'conversation.message_deleted' });
