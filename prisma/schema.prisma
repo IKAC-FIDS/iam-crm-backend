@@ -581,6 +581,7 @@ enum CollaborationChannelVisibility {
 enum CollaborationTopicCategory {
   TENDER
   INTERNAL
+  TECHNICAL
 }
 
 enum CollaborationChannelMemberRole {

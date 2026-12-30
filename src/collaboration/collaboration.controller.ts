@@ -11,7 +11,7 @@ import { AddCollaborationChannelMemberDto, BulkAddCollaborationChannelMembersDto
 export class CollaborationController {
   constructor(private readonly collaboration: CollaborationService) {}
 
-  @Get('overview') @Permissions('collaboration:view') overview(@CurrentUser() user: CurrentUserPayload) { return this.collaboration.overview(user); }
+  @Get('overview') @Permissions('collaboration:view') overview(@Query() query: CollaborationTopicsQueryDto, @CurrentUser() user: CurrentUserPayload) { return this.collaboration.overview(user, query.category); }
   @Get('attention') @Permissions('collaboration:view') attention(@Query() query: CollaborationAttentionQueryDto, @CurrentUser() user: CurrentUserPayload) { return this.collaboration.attention(user, query); }
   @Get('archived') @Permissions('collaboration:channel:delete') listArchived(@CurrentUser() user: CurrentUserPayload) { return this.collaboration.listArchived(user); }
   @Get('topics') @Permissions('collaboration:view') listTopics(@Query() query: CollaborationTopicsQueryDto, @CurrentUser() user: CurrentUserPayload) { return this.collaboration.listTopics(user, query.category); }

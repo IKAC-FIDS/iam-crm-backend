@@ -150,6 +150,10 @@ Migration `20260829170000_add_technical_center_domain` is additive: it creates e
 
 Rollback is application-first: deploy the previous application, then remove the new tables only after confirming they contain no required data. PostgreSQL enum values cannot be safely removed in-place; they may remain harmlessly if a rollback is required. Production backup and migration safety checks remain mandatory.
 
+## Technical team collaboration
+
+Technical team collaboration reuses the Collaboration Center model (topics, channels, conversations, files, membership, attention) under the dedicated `TECHNICAL` topic category. Topics are free-form so teams can model existing systems or new initiatives such as PQC. The frontend exposes it as the `/technical/collaboration` route in the Technical Center menu. Collaboration APIs accept an optional `category` filter; the default collaboration overview and attention desk exclude `TECHNICAL`, while the technical workspace requests that category explicitly. Conversation notification links route `TECHNICAL` channels to the technical workspace.
+
 ## Deferred from Phase 4.1
 
 - Frontend screens and navigation (Phase 4.2)

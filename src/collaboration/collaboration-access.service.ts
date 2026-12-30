@@ -22,7 +22,7 @@ export class CollaborationAccessService {
             { members: { some: { userId: user.userId } } },
           ],
         },
-        include: { topic: { select: { id: true, name: true } }, members: { where: { userId: user.userId }, select: { role: true } } },
+        include: { topic: { select: { id: true, name: true, category: true } }, members: { where: { userId: user.userId }, select: { role: true } } },
       }),
     );
     if (!channel) throw new NotFoundException('کانال یافت نشد');

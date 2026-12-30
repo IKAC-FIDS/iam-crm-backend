@@ -1,0 +1,1 @@
+ALTER TYPE "CollaborationTopicCategory" ADD VALUE IF NOT EXISTS 'TECHNICAL';

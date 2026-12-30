@@ -105,6 +105,26 @@ describe('Conversation architecture', () => {
     expect(collaboration.assertReadable).toHaveBeenCalledWith('channel-1', user);
   });
 
+  it('routes technical collaboration channels to the Technical Center workspace', async () => {
+    collaboration.assertReadable.mockResolvedValue({
+      id: 'channel-tech',
+      name: 'PQC',
+      topic: { name: 'سامانه رمزنگاری', category: 'TECHNICAL' },
+      members: [{ role: 'MEMBER' }],
+    });
+    await expect(
+      service.assertReadable(
+        ConversationEntityType.COLLABORATION_CHANNEL,
+        'channel-tech',
+        user,
+      ),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        actionUrl: '/technical/collaboration?channel=channel-tech',
+      }),
+    );
+  });
+
   it('does not expose opportunity or meeting conversations without entity view permission', async () => {
     const restrictedUser = {
       userId: 'user-1',

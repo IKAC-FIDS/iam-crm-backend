@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { ConversationEntityType } from '@prisma/client';
+import { CollaborationTopicCategory, ConversationEntityType } from '@prisma/client';
 import { ActivitiesService } from '../activities/activities.service';
 import { CurrentUserPayload } from '../common/decorators/current-user.decorator';
 import { CompanyAccessService } from '../companies/company-access.service';
@@ -30,12 +30,13 @@ export class ConversationAccessService {
   async assertReadable(entityType: ConversationEntityType, entityId: string, user: CurrentUserPayload): Promise<ConversationEntityAccess> {
     if (entityType === ConversationEntityType.COLLABORATION_CHANNEL) {
       const channel = await this.collaboration.assertReadable(entityId, user);
+      const collaborationPath = channel.topic.category === CollaborationTopicCategory.TECHNICAL ? '/technical/collaboration' : '/collaboration';
       return {
         entityType,
         entityId,
         label: `${channel.topic.name} / ${channel.name}`,
         responsibleUserIds: channel.members.length ? [user.userId] : [],
-        actionUrl: `/collaboration?channel=${encodeURIComponent(entityId)}`,
+        actionUrl: `${collaborationPath}?channel=${encodeURIComponent(entityId)}`,
       };
     }
     if (entityType === ConversationEntityType.COMPANY) {

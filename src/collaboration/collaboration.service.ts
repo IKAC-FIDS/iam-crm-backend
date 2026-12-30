@@ -132,12 +132,12 @@ export class CollaborationService {
   async getMembers(id: string, user: CurrentUserPayload) { this.requirePermission(user, 'collaboration:view'); await this.access.assertReadable(id, user); return { data: await this.loadChannelMembers(id, user) }; }
   private async loadChannelMembers(id: string, user: CurrentUserPayload) { const rows = await this.prisma.withTenantTransaction(tenantScope.require(user), (tx) => tx.collaborationChannelMember.findMany({ where: { channelId: id }, include: { user: { select: { id: true, fullName: true, email: true, avatarObjectKey: true, team: true, lastSeenAt: true, isActive: true } } }, orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }] })); return this.mapChannelMembers(rows); }
 
-  async overview(user: CurrentUserPayload) {
+  async overview(user: CurrentUserPayload, category?: CollaborationTopicCategory) {
     this.requirePermission(user, 'collaboration:view');
     const organizationId = getCurrentOrganizationId(user);
     const now = new Date();
     return this.prisma.withTenantTransaction(tenantScope.require(user), async (tx) => {
-      const channels = await this.accessibleCollaborationChannels(tx, organizationId, user.userId);
+      const channels = await this.accessibleCollaborationChannels(tx, organizationId, user.userId, category);
       const channelIds = channels.map((channel) => channel.id);
       const [unread, unanswered, activityRows] = await Promise.all([
         this.unreadByChannel(tx, organizationId, user.userId, channelIds),
@@ -145,7 +145,7 @@ export class CollaborationService {
         this.activity24hRows(tx, organizationId, channelIds, now),
       ]);
       const categories = new Map<CollaborationTopicCategory, { category: CollaborationTopicCategory; topicIds: Set<string>; channelCount: number; unreadCount: number; openQuestionCount: number }>();
-      for (const category of [CollaborationTopicCategory.TENDER, CollaborationTopicCategory.INTERNAL]) {
+      for (const category of [CollaborationTopicCategory.TENDER, CollaborationTopicCategory.INTERNAL, CollaborationTopicCategory.TECHNICAL]) {
         categories.set(category, { category, topicIds: new Set(), channelCount: 0, unreadCount: 0, openQuestionCount: 0 });
       }
       const topicIds = new Set<string>();
@@ -159,12 +159,12 @@ export class CollaborationService {
         unreadCount += channelUnread;
         openQuestionCount += channelQuestions;
         if (channelUnread > 0) unreadChannelCount += 1;
-        const category = categories.get(channel.topic.category);
-        if (category) {
-          category.topicIds.add(channel.topicId);
-          category.channelCount += 1;
-          category.unreadCount += channelUnread;
-          category.openQuestionCount += channelQuestions;
+        const categoryStats = categories.get(channel.topic.category);
+        if (categoryStats) {
+          categoryStats.topicIds.add(channel.topicId);
+          categoryStats.channelCount += 1;
+          categoryStats.unreadCount += channelUnread;
+          categoryStats.openQuestionCount += channelQuestions;
         }
       }
       const activity24h = this.buildActivityBuckets(now, activityRows);
@@ -198,7 +198,7 @@ export class CollaborationService {
     const now = new Date();
     const limit = query.limit ?? 20;
     return this.prisma.withTenantTransaction(tenantScope.require(user), async (tx) => {
-      const channels = await this.accessibleCollaborationChannels(tx, organizationId, user.userId);
+      const channels = await this.accessibleCollaborationChannels(tx, organizationId, user.userId, query.category);
       if (!channels.length) return { generatedAt: now.toISOString(), totals: { total: 0, unansweredQuestions: 0, unreadChannels: 0 }, items: [] };
       const channelMap = new Map(channels.map((channel) => [channel.id, channel]));
       const channelIds = channels.map((channel) => channel.id);
@@ -410,9 +410,13 @@ export class CollaborationService {
   }
   private async unreadByChannel(tx: Prisma.TransactionClient, organizationId: string, userId: string, channelIds: string[]) { if (!channelIds.length) return new Map<string, number>(); const rows = await tx.$queryRaw<Array<{ channelId: string; count: number }>>(Prisma.sql`SELECT t."entityId" AS "channelId", COUNT(m.id)::int AS count FROM "conversation_threads" t JOIN "conversation_messages" m ON m."threadId" = t.id AND m."deletedAt" IS NULL AND m."authorId" IS DISTINCT FROM ${userId} LEFT JOIN "conversation_participants" p ON p."threadId" = t.id AND p."userId" = ${userId} WHERE t."organizationId" = ${organizationId} AND t."entityType" = ${ConversationEntityType.COLLABORATION_CHANNEL}::"ConversationEntityType" AND t."entityId" IN (${Prisma.join(channelIds)}) AND (p."lastReadAt" IS NULL OR m."createdAt" > p."lastReadAt") GROUP BY t."entityId"`); return new Map(rows.map((row) => [row.channelId, Number(row.count)])); }
   private mapChannelMembers(rows: any[]) { return rows.map((row) => ({ ...row, presence: this.presence(row.user.lastSeenAt) })); }
-  private accessibleCollaborationChannels(tx: Prisma.TransactionClient, organizationId: string, userId: string): Promise<AccessibleCollaborationChannel[]> {
+  private categoryWhere(category?: CollaborationTopicCategory): Prisma.CollaborationTopicWhereInput {
+    if (category) return { category };
+    return { category: { in: [CollaborationTopicCategory.TENDER, CollaborationTopicCategory.INTERNAL] } };
+  }
+  private accessibleCollaborationChannels(tx: Prisma.TransactionClient, organizationId: string, userId: string, category?: CollaborationTopicCategory): Promise<AccessibleCollaborationChannel[]> {
     return tx.collaborationChannel.findMany({
-      where: { organizationId, archivedAt: null, topic: { archivedAt: null }, OR: [{ visibility: CollaborationChannelVisibility.PUBLIC }, { members: { some: { userId } } }] },
+      where: { organizationId, archivedAt: null, topic: { archivedAt: null, ...this.categoryWhere(category) }, OR: [{ visibility: CollaborationChannelVisibility.PUBLIC }, { members: { some: { userId } } }] },
       select: { id: true, name: true, description: true, visibility: true, topicId: true, topic: { select: { id: true, name: true, description: true, category: true } } },
       orderBy: { createdAt: 'asc' },
     });

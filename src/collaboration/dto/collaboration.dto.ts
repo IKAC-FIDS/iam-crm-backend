@@ -20,6 +20,7 @@ export class CollaborationTopicsQueryDto {
 
 export class CollaborationAttentionQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit = 20;
+  @IsOptional() @IsEnum(CollaborationTopicCategory) category?: CollaborationTopicCategory;
 }
 
 export class CreateCollaborationChannelDto {

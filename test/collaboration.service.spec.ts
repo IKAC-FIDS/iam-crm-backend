@@ -184,7 +184,13 @@ describe('CollaborationService', () => {
       expect(result.categories).toEqual([
         { category: 'TENDER', topicCount: 1, channelCount: 1, unreadCount: 3, openQuestionCount: 1 },
         { category: 'INTERNAL', topicCount: 1, channelCount: 1, unreadCount: 0, openQuestionCount: 2 },
+        { category: 'TECHNICAL', topicCount: 0, channelCount: 0, unreadCount: 0, openQuestionCount: 0 },
       ]);
+      expect(tx.collaborationChannel.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({
+          topic: expect.objectContaining({ category: { in: ['TENDER', 'INTERNAL'] } }),
+        }),
+      }));
       expect(result.activity24h).toHaveLength(24);
       expect(result.activity24h.find((bucket) => bucket.hourStart === '2026-12-27T10:00:00.000Z')).toEqual({
         hourStart: '2026-12-27T10:00:00.000Z',
@@ -196,6 +202,32 @@ describe('CollaborationService', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('scopes the overview to the technical category when requested', async () => {
+    const channel = { id: 'technical-channel', name: 'PQC', description: null, visibility: 'PUBLIC', topicId: 'topic-tech', topic: { id: 'topic-tech', name: 'PQC', description: null, category: 'TECHNICAL' } };
+    const tx = {
+      collaborationChannel: { findMany: jest.fn().mockResolvedValue([channel]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    };
+    const prisma = { withTenantTransaction: jest.fn((_scope, callback) => callback(tx)) };
+    const service = new CollaborationService(prisma as never, {} as never, {} as never);
+
+    const result = await service.overview(user, 'TECHNICAL');
+
+    expect(tx.collaborationChannel.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        topic: expect.objectContaining({ category: 'TECHNICAL' }),
+      }),
+    }));
+    expect(result.today).toMatchObject({ topicCount: 1, channelCount: 1 });
+    expect(result.categories).toContainEqual({
+      category: 'TECHNICAL',
+      topicCount: 1,
+      channelCount: 1,
+      unreadCount: 0,
+      openQuestionCount: 0,
+    });
   });
 
   it('returns unanswered questions and unread channels as prioritized attention items', async () => {
